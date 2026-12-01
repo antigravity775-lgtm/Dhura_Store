@@ -23,7 +23,7 @@
  */
 
 const SITE = 'https://www.6eeb.com';
-const API_BASE = (process.env.SSR_API_URL || 'https://teeb-store.vercel.app/api').replace(/\/$/, '');
+const API_BASE = (process.env.SSR_API_URL || 'https://dhura-store.vercel.app/api').replace(/\/$/, '');
 const DEFAULT_SITE_NAME = 'TEEB | طيب';
 const DEFAULT_DESCRIPTION = 'في زمن الكوبي خليك مع طيب — متجر العطور الفاخرة الأصلية';
 const DEFAULT_OG_IMAGE = `${SITE}/og-share.png`;

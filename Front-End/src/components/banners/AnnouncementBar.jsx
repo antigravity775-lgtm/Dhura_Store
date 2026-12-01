@@ -15,8 +15,7 @@ function isInternalPath(url) {
     const host = new URL(url, window.location.origin).hostname.toLowerCase();
     return host === window.location.hostname
       || host === '6eeb.com'
-      || host === 'www.6eeb.com'
-      || host === 'teeb-store.vercel.app';
+      || host === 'www.6eeb.com';
   } catch {
     return false;
   }
