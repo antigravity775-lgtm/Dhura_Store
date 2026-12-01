@@ -1,8 +1,12 @@
 const Joi = require('joi');
 
-const PLACEMENTS = ['promo_home', 'announcement', 'category', 'product', 'sidebar', 'footer', 'popup', 'hero'];
+const PLACEMENTS = ['promo_home', 'announcement', 'ticker', 'category', 'product', 'sidebar', 'footer', 'popup', 'hero'];
 const STATUSES   = ['active', 'draft', 'scheduled', 'archived'];
 const ALIGNS     = ['right', 'center', 'left'];
+
+const UUID = Joi.string().guid({ version: ['uuidv4', 'uuidv5'] });
+
+const peekProductIdsSchema = Joi.array().items(UUID).max(2).optional().allow(null);
 
 // ─── Create Banner ───────────────────────────────────────────────────────────
 const createBannerSchema = Joi.object({
@@ -16,6 +20,7 @@ const createBannerSchema = Joi.object({
   bgColor:        Joi.string().trim().max(50).allow('', null).optional(),
   textAlign:      Joi.string().valid(...ALIGNS).default('right'),
   overlayOpacity: Joi.number().integer().min(0).max(100).default(30),
+  tickerSpeed:    Joi.number().integer().min(20).max(150).optional(),
   placement:      Joi.string().valid(...PLACEMENTS).default('promo_home'),
   status:         Joi.string().valid(...STATUSES).default('draft'),
   showOnDesktop:  Joi.boolean().default(true),
@@ -23,6 +28,7 @@ const createBannerSchema = Joi.object({
   priority:       Joi.number().integer().min(0).default(0),
   scheduledAt:    Joi.date().iso().allow(null).optional(),
   expiresAt:      Joi.date().iso().allow(null).optional(),
+  peekProductIds: peekProductIdsSchema,
 });
 
 // ─── Update Banner ────────────────────────────────────────────────────────────
@@ -37,6 +43,7 @@ const updateBannerSchema = Joi.object({
   bgColor:        Joi.string().trim().max(50).allow('', null).optional(),
   textAlign:      Joi.string().valid(...ALIGNS).optional(),
   overlayOpacity: Joi.number().integer().min(0).max(100).optional(),
+  tickerSpeed:    Joi.number().integer().min(20).max(150).optional(),
   placement:      Joi.string().valid(...PLACEMENTS).optional(),
   status:         Joi.string().valid(...STATUSES).optional(),
   showOnDesktop:  Joi.boolean().optional(),
@@ -44,6 +51,7 @@ const updateBannerSchema = Joi.object({
   priority:       Joi.number().integer().min(0).optional(),
   scheduledAt:    Joi.date().iso().allow(null).optional(),
   expiresAt:      Joi.date().iso().allow(null).optional(),
+  peekProductIds: peekProductIdsSchema,
 }).min(1);
 
 // ─── Track Event ──────────────────────────────────────────────────────────────
@@ -56,9 +64,19 @@ const reorderBannersSchema = Joi.object({
   ids: Joi.array().items(Joi.string().guid()).min(1).required(),
 });
 
+function stripTickerSpeedIfUnused(data, existingPlacement) {
+  const next = { ...data };
+  const placement = next.placement || existingPlacement;
+  if (placement !== 'ticker') {
+    delete next.tickerSpeed;
+  }
+  return next;
+}
+
 module.exports = {
   createBannerSchema,
   updateBannerSchema,
   trackBannerSchema,
   reorderBannersSchema,
+  stripTickerSpeedIfUnused,
 };

@@ -9,12 +9,16 @@ import {
 import useSWR from 'swr';
 import * as api from '../../services/api';
 import BannerPreview from './banners/BannerPreview';
+import HeroPeekProductPicker from './banners/HeroPeekProductPicker';
+import BannerColorPicker from './banners/BannerColorPicker';
+import PlacementCombobox from './banners/PlacementCombobox';
 import { AdminToolbar, AdminPrimaryButton, AdminGhostButton, adminSelectClass } from './AdminUI';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const PLACEMENTS = [
   { value: 'hero',         label: 'القسم الرئيسي (الهيرو)' },
   { value: 'promo_home',   label: 'قسم ترويجي - الرئيسية' },
+  { value: 'ticker',       label: 'شريط متحرك (فوق الهيرو)' },
   { value: 'announcement', label: 'شريط الإعلان العلوي' },
   { value: 'category',     label: 'صفحة التصنيفات' },
   { value: 'product',      label: 'صفحة المنتج' },
@@ -26,6 +30,7 @@ const PLACEMENTS = [
 const DIMENSION_HINTS = {
   hero:         { desktop: '1920x820 بكسل (أو 21:9)', mobile: '800x1200 بكسل (أو 4:5)' },
   promo_home:   { desktop: '1200x300 بكسل (أو 4:1)',  mobile: '800x400 بكسل (أو 2:1)' },
+  ticker:       { desktop: 'لا يحتاج إلى صورة عادة',    mobile: 'لا يحتاج إلى صورة عادة' },
   announcement: { desktop: 'لا يحتاج إلى صورة عادة',    mobile: 'لا يحتاج إلى صورة عادة' },
   category:     { desktop: '1200x400 بكسل (أو 3:1)',  mobile: '800x400 بكسل (أو 2:1)' },
   product:      { desktop: '1200x400 بكسل (أو 3:1)',  mobile: '800x400 بكسل (أو 2:1)' },
@@ -48,6 +53,8 @@ const EMPTY_FORM = {
   placement: 'promo_home', status: 'active',
   showOnDesktop: true, showOnMobile: true,
   priority: 0, scheduledAt: '', expiresAt: '',
+  peekProductIds: [],
+  tickerSpeed: 55,
 };
 
 function statusInfo(s) { return STATUSES.find(x => x.value === s) || STATUSES[1]; }
@@ -130,14 +137,15 @@ function Field({ label, children, className = '' }) {
   );
 }
 
-const inputCls = 'w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-gold-500/50 focus:border-gold-400 text-slate-900 dark:text-white text-sm outline-none transition-all';
-const selectCls = inputCls + ' cursor-pointer';
+const inputCls = 'w-full px-4 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-gold-500/50 focus:border-gold-400 text-slate-900 dark:text-white text-sm outline-none transition-all';
+const selectCls = inputCls + ' cursor-pointer appearance-none';
 
 // ─── Editor Panel ─────────────────────────────────────────────────────────────
 function EditorPanel({ banner, allBanners = [], onClose, onSaved, showSuccess, setError }) {
   const isEdit = !!banner?.id;
   const [form, setForm] = useState(isEdit ? {
     ...banner,
+    peekProductIds: Array.isArray(banner.peekProductIds) ? banner.peekProductIds : [],
     scheduledAt: banner.scheduledAt ? banner.scheduledAt.slice(0, 16) : '',
     expiresAt:   banner.expiresAt   ? banner.expiresAt.slice(0, 16)   : '',
   } : { ...EMPTY_FORM });
@@ -162,7 +170,14 @@ function EditorPanel({ banner, allBanners = [], onClose, onSaved, showSuccess, s
         expiresAt:   form.expiresAt   || null,
         overlayOpacity: Number(form.overlayOpacity),
         priority:       Number(form.priority),
+        tickerSpeed:    Number(form.tickerSpeed) || 55,
+        peekProductIds: Array.isArray(form.peekProductIds)
+          ? form.peekProductIds.filter(Boolean).slice(0, 2)
+          : [],
       };
+      if (payload.placement !== 'ticker') {
+        delete payload.tickerSpeed;
+      }
       if (!isEdit) {
         const samePlacement = allBanners.filter((b) => b.placement === payload.placement);
         const maxPriority = samePlacement.reduce((max, b) => Math.max(max, Number(b.priority) || 0), -1);
@@ -246,14 +261,19 @@ function EditorPanel({ banner, allBanners = [], onClose, onSaved, showSuccess, s
             </Field>
           </div>
 
+          {form.placement === 'hero' && (
+            <HeroPeekProductPicker
+              value={form.peekProductIds}
+              onChange={(ids) => set('peekProductIds', ids)}
+            />
+          )}
+
           {/* Appearance */}
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="لون الخلفية">
-              <div className="flex items-center gap-3">
-                <input type="color" value={form.bgColor || '#1A0A0A'} onChange={e => set('bgColor', e.target.value)} className="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer" />
-                <input className={inputCls} dir="ltr" value={form.bgColor} onChange={e => set('bgColor', e.target.value)} placeholder="#1A0A0A" />
-              </div>
-            </Field>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <BannerColorPicker
+              value={form.bgColor || '#1A0A0A'}
+              onChange={(color) => set('bgColor', color)}
+            />
             <Field label={`شفافية التعتيم: ${form.overlayOpacity}%`}>
               <input type="range" min="0" max="100" value={form.overlayOpacity} onChange={e => set('overlayOpacity', e.target.value)} className="w-full mt-3" />
             </Field>
@@ -271,18 +291,37 @@ function EditorPanel({ banner, allBanners = [], onClose, onSaved, showSuccess, s
           </Field>
 
           {/* Placement + Status */}
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="الموضع">
-              <select className={selectCls} value={form.placement} onChange={e => set('placement', e.target.value)}>
-                {PLACEMENTS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
-              </select>
-            </Field>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <PlacementCombobox
+              options={PLACEMENTS}
+              value={form.placement}
+              onChange={(v) => set('placement', v)}
+            />
             <Field label="الحالة">
               <select className={selectCls} value={form.status} onChange={e => set('status', e.target.value)}>
                 {STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
             </Field>
           </div>
+
+          {form.placement === 'ticker' && (
+            <Field label={`سرعة الشريط: ${Number(form.tickerSpeed) || 55} بكسل/ث`}>
+              <input
+                type="range"
+                min={20}
+                max={150}
+                step={5}
+                value={Number(form.tickerSpeed) || 55}
+                onChange={(e) => set('tickerSpeed', Number(e.target.value))}
+                className="w-full mt-3"
+              />
+              <div className="flex justify-between text-xs text-slate-400 mt-1">
+                <span>بطيء (30)</span>
+                <span>عادي (55)</span>
+                <span>سريع (90)</span>
+              </div>
+            </Field>
+          )}
 
           {/* Scheduling */}
           {(form.status === 'scheduled' || form.scheduledAt || form.expiresAt) && (
@@ -334,7 +373,14 @@ function AdminBannersTab({ showSuccess, setError }) {
   const [filterStatus, setFilterStatus]       = useState('');
   const [actionLoading, setActionLoading]     = useState(null);
 
-  const { data: banners = [], mutate } = useSWR('adminBanners', api.getAdminBanners, { revalidateOnFocus: false });
+  const { data: rawBanners, mutate } = useSWR('adminBanners', api.getAdminBanners, { revalidateOnFocus: false });
+  const banners = useMemo(() => {
+    if (Array.isArray(rawBanners)) return rawBanners;
+    if (Array.isArray(rawBanners?.banners)) return rawBanners.banners;
+    if (Array.isArray(rawBanners?.data)) return rawBanners.data;
+    if (Array.isArray(rawBanners?.items)) return rawBanners.items;
+    return [];
+  }, [rawBanners]);
 
   const filtered = useMemo(() => banners.filter(b =>
     (!filterPlacement || b.placement === filterPlacement) &&

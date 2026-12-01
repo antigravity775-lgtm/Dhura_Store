@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useTranslation } from 'react-i18next';
 import {
   User,
   Mail,
   MapPin,
-  DollarSign,
   Loader2,
   Check,
   AlertCircle,
@@ -21,24 +21,22 @@ import {
   ChevronLeft,
   ExternalLink,
   Crown,
+  Trash2,
 } from 'lucide-react';
 import Layout from '../components/Layout';
 import SEO from '../components/SEO';
 import { useAuth } from '../context/AuthContext';
+import { useLocale } from '../context/LocaleContext';
+import { useCurrency } from '../context/CurrencyContext';
+import { DISPLAY_CURRENCIES } from '../utils/currency';
 import * as api from '../services/api';
 
 const cities = ['صنعاء', 'عدن', 'تعز', 'إب', 'المكلا', 'الحديدة', 'ذمار', 'حجة', 'صعدة', 'مأرب'];
 
 const roleConfig = {
-  Admin: { label: 'مسؤول', color: 'from-violet-500 to-purple-600', dot: 'bg-violet-400', icon: Crown },
-  Buyer: { label: 'مشتري', color: 'from-emerald-500 to-teal-600', dot: 'bg-emerald-400', icon: User },
+  Admin: { labelKey: 'profile.roleAdmin', color: 'from-violet-500 to-purple-600', dot: 'bg-violet-400', icon: Crown },
+  Buyer: { labelKey: 'profile.roleBuyer', color: 'from-emerald-500 to-teal-600', dot: 'bg-emerald-400', icon: User },
 };
-
-const sections = [
-  { id: 'profile', label: 'البيانات الشخصية', icon: User },
-  { id: 'settings', label: 'الإعدادات', icon: Settings },
-  { id: 'security', label: 'الأمان', icon: Shield },
-];
 
 const inputClass =
   'w-full pr-12 pl-4 py-3.5 rounded-xl bg-bone/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 text-slate-900 dark:text-slate-100 placeholder-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-gold-500/40 focus:border-gold-400/60 focus:bg-white dark:focus:bg-slate-800 transition-all';
@@ -100,12 +98,14 @@ function getInitials(name) {
 }
 
 const ProfilePage = () => {
-  const { user, isAuthenticated, loading: authLoading, checkAuthStatus } = useAuth();
+  const { t } = useTranslation();
+  const { language, changeLanguage } = useLocale();
+  const { preferredCurrency, setPreferredCurrency } = useCurrency();
+  const { user, isAuthenticated, loading: authLoading, checkAuthStatus, logout } = useAuth();
   const navigate = useNavigate();
 
   const [activeSection, setActiveSection] = useState('profile');
   const [form, setForm] = useState({ fullName: '', email: '', city: '', address: '', locationUrl: '' });
-  const [preferredCurrency, setPreferredCurrency] = useState(() => localStorage.getItem('preferred_currency') || 'YER');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -115,9 +115,22 @@ const ProfilePage = () => {
   const [pwdSaving, setPwdSaving] = useState(false);
   const [pwdSaved, setPwdSaved] = useState(false);
   const [pwdError, setPwdError] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteSaving, setDeleteSaving] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   const role = roleConfig[user?.role] || roleConfig.Buyer;
   const RoleIcon = role.icon;
+
+  const sections = useMemo(() => ([
+    { id: 'profile', label: t('profile.personalInfo'), icon: User },
+    { id: 'settings', label: t('settings.title'), icon: Settings },
+    { id: 'security', label: t('profile.security'), icon: Shield },
+  ]), [t]);
+
+  const handleLanguageChange = async (locale) => {
+    await changeLanguage(locale, { persist: true, syncBackend: true });
+  };
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) navigate('/auth', { replace: true });
@@ -162,7 +175,6 @@ const ProfilePage = () => {
 
   const handleCurrencyChange = (curr) => {
     setPreferredCurrency(curr);
-    localStorage.setItem('preferred_currency', curr);
   };
 
   const handleSubmit = async (e) => {
@@ -220,6 +232,27 @@ const ProfilePage = () => {
     }
   };
 
+  const handleDeleteAccount = async () => {
+    if (!deletePassword.trim()) {
+      setDeleteError(t('settings.deleteAccountPassword'));
+      return;
+    }
+    if (!window.confirm(t('settings.deleteAccountConfirm'))) return;
+
+    setDeleteSaving(true);
+    setDeleteError('');
+    try {
+      await api.deleteAccount(deletePassword);
+      setDeletePassword('');
+      navigate('/', { replace: true });
+      await logout();
+    } catch (err) {
+      setDeleteError(err.message || 'فشل حذف الحساب');
+    } finally {
+      setDeleteSaving(false);
+    }
+  };
+
   if (authLoading || loading) {
     return (
       <Layout>
@@ -246,7 +279,7 @@ const ProfilePage = () => {
 
       {/* Hero */}
       <div className="relative overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-bl from-[#1a1408] via-[#0f0f0f] to-[#080808] dark:from-[#1a1408] dark:via-[#0d0d0d] dark:to-[#050505]" />
+        <div className="absolute inset-0 bg-gradient-to-bl from-[#1A0A0A] via-[#0f0f0f] to-[#080808] dark:from-[#1A0A0A] dark:via-[#0d0d0d] dark:to-[#050505]" />
         <motion.div
           animate={{ scale: [1, 1.15, 1], opacity: [0.15, 0.3, 0.15] }}
           transition={{ duration: 12, repeat: Infinity, ease: 'easeInOut' }}
@@ -276,7 +309,7 @@ const ProfilePage = () => {
               </div>
               <div className={`absolute -bottom-2 -left-2 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gradient-to-l ${role.color} text-white text-[10px] font-bold shadow-lg`}>
                 <RoleIcon className="w-3 h-3" />
-                {role.label}
+                {t(role.labelKey)}
               </div>
             </div>
 
@@ -499,18 +532,44 @@ const ProfilePage = () => {
               {activeSection === 'settings' && (
                 <FancyCard>
                   <div className="px-6 sm:px-8 pt-7 pb-2 border-b border-slate-100 dark:border-slate-800">
-                    <h2 className="text-xl font-black text-slate-900 dark:text-white">الإعدادات</h2>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">تخصيص تجربة التسوق الخاصة بك</p>
+                    <h2 className="text-xl font-black text-slate-900 dark:text-white">{t('settings.title')}</h2>
+                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{t('settings.subtitle')}</p>
                   </div>
 
                   <div className="p-6 sm:p-8 space-y-8">
                     <div>
-                      <FieldLabel hint="يحدد العملة المعروضة أولاً في الأسعار">العملة المفضلة للعرض</FieldLabel>
-                      <div className="grid grid-cols-2 gap-3">
+                      <FieldLabel hint={t('settings.languageHint')}>{t('settings.language')}</FieldLabel>
+                      <div className="grid grid-cols-2 gap-3" role="group" aria-label={t('settings.language')}>
                         {[
-                          { id: 'YER', flag: '🇾🇪', label: 'ريال يمني' },
-                          { id: 'USD', icon: DollarSign, label: 'دولار أمريكي' },
-                        ].map(({ id, flag, icon: CurrIcon, label }) => (
+                          { id: 'ar', label: t('settings.languageArabic') },
+                          { id: 'en', label: t('settings.languageEnglish') },
+                        ].map(({ id, label }) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => handleLanguageChange(id)}
+                            className={`relative flex flex-col items-center gap-2 py-5 rounded-2xl border-2 text-sm font-bold transition-all ${
+                              language === id
+                                ? 'border-gold-500 bg-gold-50 dark:bg-gold-900/25 text-gold-700 dark:text-gold-300 shadow-md shadow-gold-500/10'
+                                : 'border-slate-200 dark:border-slate-700 bg-bone/50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 hover:border-gold-300 dark:hover:border-gold-600/50'
+                            }`}
+                            aria-pressed={language === id}
+                          >
+                            {language === id && (
+                              <div className="absolute top-2 left-2 w-5 h-5 rounded-full bg-gold-500 flex items-center justify-center">
+                                <Check className="w-3 h-3 text-white" />
+                              </div>
+                            )}
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <FieldLabel hint={t('settings.currencyHint')}>{t('settings.currency')}</FieldLabel>
+                      <div className="grid grid-cols-2 gap-3">
+                        {DISPLAY_CURRENCIES.map(({ id, labelKey }) => (
                           <button
                             key={id}
                             type="button"
@@ -520,29 +579,29 @@ const ProfilePage = () => {
                                 ? 'border-gold-500 bg-gold-50 dark:bg-gold-900/25 text-gold-700 dark:text-gold-300 shadow-md shadow-gold-500/10'
                                 : 'border-slate-200 dark:border-slate-700 bg-bone/50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 hover:border-gold-300 dark:hover:border-gold-600/50'
                             }`}
+                            aria-pressed={preferredCurrency === id}
                           >
                             {preferredCurrency === id && (
                               <div className="absolute top-2 left-2 w-5 h-5 rounded-full bg-gold-500 flex items-center justify-center">
                                 <Check className="w-3 h-3 text-white" />
                               </div>
                             )}
-                            {flag ? <span className="text-2xl">{flag}</span> : <CurrIcon className="w-6 h-6" />}
-                            {label}
+                            {t(labelKey)}
                           </button>
                         ))}
                       </div>
                     </div>
 
                     <div>
-                      <FieldLabel>نوع الحساب</FieldLabel>
+                      <FieldLabel>{t('settings.accountType')}</FieldLabel>
                       <div className="flex items-center gap-4 p-4 rounded-2xl bg-bone/60 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
                         <div className={`w-12 h-12 rounded-xl bg-gradient-to-br ${role.color} flex items-center justify-center shadow-lg`}>
                           <RoleIcon className="w-6 h-6 text-white" />
                         </div>
                         <div>
-                          <p className="font-bold text-slate-900 dark:text-white">{role.label}</p>
+                          <p className="font-bold text-slate-900 dark:text-white">{t(role.labelKey)}</p>
                           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                            {user?.role === 'Admin' ? 'صلاحيات إدارية كاملة' : 'تسوق واطلب بسهولة'}
+                            {user?.role === 'Admin' ? t('settings.adminDesc') : t('settings.buyerDesc')}
                           </p>
                         </div>
                         <span className={`mr-auto w-2.5 h-2.5 rounded-full ${role.dot} animate-pulse`} />
@@ -553,6 +612,7 @@ const ProfilePage = () => {
               )}
 
               {activeSection === 'security' && (
+                <>
                 <FancyCard>
                   <form onSubmit={handlePasswordSubmit}>
                     <div className="px-6 sm:px-8 pt-7 pb-2 border-b border-slate-100 dark:border-slate-800">
@@ -601,6 +661,48 @@ const ProfilePage = () => {
                     </div>
                   </form>
                 </FancyCard>
+
+                <FancyCard className="mt-6">
+                  <div className="px-6 sm:px-8 pt-7 pb-2 border-b border-red-100 dark:border-red-900/40">
+                    <h2 className="text-xl font-black text-red-600 dark:text-red-400">{t('settings.deleteAccountTitle')}</h2>
+                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{t('settings.deleteAccountHint')}</p>
+                  </div>
+                  <div className="p-6 sm:p-8 space-y-5">
+                    <div>
+                      <FieldLabel>{t('settings.deleteAccountPassword')}</FieldLabel>
+                      <ProfileInput
+                        icon={Lock}
+                        type="password"
+                        name="deletePassword"
+                        value={deletePassword}
+                        onChange={(e) => {
+                          setDeletePassword(e.target.value);
+                          setDeleteError('');
+                        }}
+                        dir="ltr"
+                        placeholder="••••••••"
+                        className="text-left"
+                        autoComplete="current-password"
+                      />
+                    </div>
+                    <AnimatePresence>
+                      {deleteError ? <AlertBanner type="error" message={deleteError} /> : null}
+                    </AnimatePresence>
+                    <button
+                      type="button"
+                      onClick={handleDeleteAccount}
+                      disabled={deleteSaving}
+                      className="w-full flex items-center justify-center gap-2.5 py-4 rounded-xl font-bold text-base text-white bg-red-600 hover:bg-red-700 focus:outline-none focus:ring-4 focus:ring-red-500/30 disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.98] transition-all"
+                    >
+                      {deleteSaving ? (
+                        <><Loader2 className="w-5 h-5 animate-spin" /> جاري الحذف...</>
+                      ) : (
+                        <><Trash2 className="w-5 h-5" /> {t('settings.deleteAccountButton')}</>
+                      )}
+                    </button>
+                  </div>
+                </FancyCard>
+                </>
               )}
             </motion.div>
           </AnimatePresence>

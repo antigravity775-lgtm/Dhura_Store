@@ -7,6 +7,7 @@ import { SlidersHorizontal, ArrowUpDown, Loader2 } from 'lucide-react';
 
 const SORT_OPTIONS = [
   { value: 'default', label: 'الافتراضي' },
+  { value: 'trending', label: 'الأكثر رواجاً' },
   { value: 'newest', label: 'الأحدث' },
   { value: 'price-asc', label: 'السعر: الأقل' },
   { value: 'price-desc', label: 'السعر: الأعلى' },
@@ -36,7 +37,7 @@ const ProductListingToolbar = ({
           <button
             type="button"
             onClick={onToggleFilters}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] rounded-lg text-xs font-bold border transition-colors ${
               showFilters || activeFilterCount > 0
                 ? 'bg-gold-50 dark:bg-gold-900/30 border-gold-300 dark:border-gold-700 text-gold-700 dark:text-gold-300'
                 : 'bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-gold-300 dark:hover:border-gold-600'
@@ -56,7 +57,7 @@ const ProductListingToolbar = ({
           <select
             value={sortOrder}
             onChange={(e) => onSortChange(e.target.value)}
-            className="appearance-none pl-8 pr-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-gold-500/40 cursor-pointer"
+            className="appearance-none pl-8 pr-3 py-1.5 min-h-[44px] rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-gold-500/40 cursor-pointer"
             aria-label="ترتيب المنتجات"
           >
             {SORT_OPTIONS.map((opt) => (

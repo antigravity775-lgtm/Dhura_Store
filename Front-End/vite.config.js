@@ -41,8 +41,6 @@ export default defineConfig({
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],
           // Animation library — heavy (~95KB), loaded async by routes that need it
           'vendor-motion': ['framer-motion'],
-          // Chat dependencies — only needed when chat widget opens
-          'vendor-chat': ['react-markdown', 'remark-gfm'],
           // Data fetching — lightweight but separate for caching
           'vendor-swr': ['swr'],
           // Icon library — tree-shaken but still shared across pages

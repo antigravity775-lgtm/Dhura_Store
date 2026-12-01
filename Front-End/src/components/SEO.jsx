@@ -1,27 +1,16 @@
 /**
- * SEO.jsx — Enhanced Meta & Structured Data Component
- *
- * Full-featured SEO component using react-helmet-async.
- * Supports:
- * - Dynamic title/description with store name suffix
- * - Per-page OG images with dimensions
- * - Multiple JSON-LD blocks via jsonLd prop
- * - noIndex for auth/cart/profile pages
- * - og:type (website, product, article)
- * - og:locale, og:site_name, hreflang
- * - Explicit canonical override via canonicalPath
+ * SEO.jsx — Dynamic meta from centralized site config
  */
 
 import React from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useLocation } from 'react-router-dom';
-import useSWR from 'swr';
-import * as api from '../services/api';
+import { useTranslation } from 'react-i18next';
+import { useSiteConfig } from '../context/SiteConfigContext';
+import { DEFAULT_SITE_CONFIG } from '../config/siteConfigDefaults';
+import { normalizeLocale } from '../i18n/localeUtils';
 
-const SITE_NAME = 'TEEB | طيب';
 const BASE_URL = 'https://www.6eeb.com';
-const DEFAULT_IMAGE = `${BASE_URL}/og-share.png`;
-const DEFAULT_DESCRIPTION = 'في زمن الكوبي خليك مع طيب — عطور أصلية ١٠٠٪ بأسعار أقل من الموقع الرسمي مع توصيل سريع.';
 
 const SEO = ({
   title,
@@ -33,67 +22,59 @@ const SEO = ({
   noIndex = false,
 }) => {
   const location = useLocation();
-  const canonical = canonicalPath
-    ? `${BASE_URL}${canonicalPath}`
-    : `${BASE_URL}${location.pathname}`;
+  const { i18n } = useTranslation();
+  const { config } = useSiteConfig();
+  const lang = normalizeLocale(i18n.language);
+  const dir = lang === 'ar' ? 'rtl' : 'ltr';
 
-  // Fetch store info for dynamic defaults
-  const { data: storeInfo } = useSWR('globalStoreInfo', api.getStoreInfo, {
-    revalidateOnFocus: false,
-    dedupingInterval: 600000, // 10 minutes
-  });
+  // One URL per page: no query string, no trailing slash (matches the sitemap)
+  const rawPath = canonicalPath || location.pathname || '/';
+  const cleanPath = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
+  const canonical = `${BASE_URL}${cleanPath}`;
 
-  const storeName = storeInfo?.seoTitle || SITE_NAME;
-  const finalTitle = title ? `${title} | ${storeName}` : storeName;
-  const finalDescription = description || storeInfo?.seoDescription || DEFAULT_DESCRIPTION;
-  const finalImage = image || DEFAULT_IMAGE;
+  const siteName = config.seo?.title || DEFAULT_SITE_CONFIG.seo.title;
+  const finalTitle = title ? `${title} | ${siteName}` : siteName;
+  const finalDescription = description || config.seo?.description || DEFAULT_SITE_CONFIG.seo.description;
+  const finalImage = image || config.seo?.ogImageUrl || config.media?.ogImageUrl || DEFAULT_SITE_CONFIG.media.ogImageUrl;
+  // Site-wide OG overrides apply to the homepage only; inner pages keep their own title/description
+  const ogTitle = title ? finalTitle : (config.seo?.ogTitle || finalTitle);
+  const ogDescription = description ? finalDescription : (config.seo?.ogDescription || finalDescription);
 
-  // Normalize jsonLd: accept single object or array
   const schemas = jsonLd
-    ? Array.isArray(jsonLd)
-      ? jsonLd
-      : [jsonLd]
+    ? Array.isArray(jsonLd) ? jsonLd : [jsonLd]
     : [];
 
   return (
-    <Helmet>
+    <Helmet htmlAttributes={{ lang, dir }}>
       <title>{finalTitle}</title>
       <meta name="description" content={finalDescription} />
-      {noIndex && <meta name="robots" content="noindex, nofollow" />}
+      <meta
+        name="robots"
+        content={noIndex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large'}
+      />
 
-      {/* Canonical */}
       <link rel="canonical" href={canonical} />
-
-      {/* hreflang — Arabic (Yemen) */}
       <link rel="alternate" hrefLang="ar" href={canonical} />
-      <link rel="alternate" hrefLang="ar-YE" href={canonical} />
       <link rel="alternate" hrefLang="x-default" href={canonical} />
 
-      {/* Open Graph */}
       <meta property="og:type" content={type} />
       <meta property="og:url" content={canonical} />
-      <meta property="og:title" content={finalTitle} />
-      <meta property="og:description" content={finalDescription} />
-      <meta property="og:image" content={finalImage} />
+      <meta property="og:title" content={ogTitle} />
+      <meta property="og:description" content={ogDescription} />
+      <meta property="og:image" content={finalImage.startsWith('http') ? finalImage : `${BASE_URL}${finalImage}`} />
       <meta property="og:image:width" content="1200" />
       <meta property="og:image:height" content="630" />
-      <meta property="og:image:alt" content={finalTitle} />
-      <meta property="og:site_name" content={SITE_NAME} />
-      <meta property="og:locale" content="ar_YE" />
+      <meta property="og:image:alt" content={ogTitle} />
+      <meta property="og:locale" content={lang === 'en' ? 'en_US' : 'ar_YE'} />
+      <meta property="og:site_name" content={config.brand?.siteName || siteName} />
 
-      {/* Twitter */}
       <meta name="twitter:card" content="summary_large_image" />
-      <meta name="twitter:url" content={canonical} />
-      <meta name="twitter:title" content={finalTitle} />
-      <meta name="twitter:description" content={finalDescription} />
-      <meta name="twitter:image" content={finalImage} />
-      <meta name="twitter:image:alt" content={finalTitle} />
+      <meta name="twitter:title" content={ogTitle} />
+      <meta name="twitter:description" content={ogDescription} />
+      <meta name="twitter:image" content={finalImage.startsWith('http') ? finalImage : `${BASE_URL}${finalImage}`} />
 
-      {/* JSON-LD Structured Data */}
-      {schemas.filter(Boolean).map((schema, i) => (
-        <script key={i} type="application/ld+json">
-          {JSON.stringify(schema)}
-        </script>
+      {schemas.map((schema, i) => (
+        <script key={i} type="application/ld+json">{JSON.stringify(schema)}</script>
       ))}
     </Helmet>
   );

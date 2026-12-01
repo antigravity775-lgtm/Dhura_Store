@@ -1,8 +1,67 @@
-
 const prisma = require('../prismaClient');
 const { randomUUID } = require('crypto');
 const { uploadBuffer, deleteByUrl } = require('../utils/cloudinaryClient');
 const { generateUniqueSlug } = require('../utils/slugify');
+const notificationService = require('./notificationService');
+
+const SCENT_INCLUDE = {
+  scents: {
+    include: {
+      scent: { select: { id: true, name: true, slug: true, imageUrl: true } },
+    },
+  },
+};
+
+function mapProductWithScents(product) {
+  if (!product) return product;
+  const scents = (product.scents || []).map((ps) => ps.scent).filter(Boolean);
+  const { scents: _junction, ...rest } = product;
+  return { ...rest, scents };
+}
+
+/**
+ * Validate scent IDs exist and deduplicate.
+ * @param {string[]} scentIds
+ */
+async function validateScentIds(scentIds) {
+  if (!Array.isArray(scentIds) || scentIds.length === 0) return [];
+
+  const unique = [...new Set(scentIds.filter(Boolean))];
+  if (unique.length !== scentIds.filter(Boolean).length) {
+    throw new Error('لا يمكن تعيين نفس الرائحة أكثر من مرة');
+  }
+
+  const found = await prisma.scent.findMany({
+    where: { id: { in: unique } },
+    select: { id: true },
+  });
+
+  if (found.length !== unique.length) {
+    throw new Error('واحدة أو أكثر من الروائح المحددة غير موجودة');
+  }
+
+  return unique;
+}
+
+/**
+ * Replace all ProductScent links for a product.
+ * @param {string} productId
+ * @param {string[]|undefined} scentIds
+ */
+async function syncProductScents(productId, scentIds) {
+  if (!Array.isArray(scentIds)) return;
+
+  const unique = await validateScentIds(scentIds);
+
+  await prisma.productScent.deleteMany({ where: { productId } });
+
+  if (unique.length > 0) {
+    await prisma.productScent.createMany({
+      data: unique.map((scentId) => ({ productId, scentId })),
+      skipDuplicates: true,
+    });
+  }
+}
 
 // ─── Attribute Helpers ────────────────────────────────────────────────────────
 
@@ -74,20 +133,24 @@ function normalizeBooleanValue(v) {
 async function validateVariantAttributes(categoryId, variants) {
   if (!Array.isArray(variants) || variants.length === 0) return;
 
-  // Load all VARIANT/BOTH-scoped category attributes for this category
-  const catAttrs = await prisma.categoryAttribute.findMany({
+  // Required / uniqueness rules apply to VARIANT + BOTH only.
+  const variantScopedAttrs = await prisma.categoryAttribute.findMany({
     where: { categoryId, scope: { in: ['VARIANT', 'BOTH'] } },
   });
-  const catAttrMap = new Map(catAttrs.map(a => [a.id, a]));
+  // Allow PRODUCT-scoped attrs on variants too (common admin mistake: default was PRODUCT).
+  const allCatAttrs = await prisma.categoryAttribute.findMany({
+    where: { categoryId },
+  });
+  const catAttrMap = new Map(allCatAttrs.map(a => [a.id, a]));
 
   const configSignatures = new Set();
 
   for (const variant of variants) {
     const rawAttrs = Array.isArray(variant.attributes) ? variant.attributes : [];
 
-    // Check required attributes
+    // Check required attributes (VARIANT/BOTH only)
     const submittedIds = new Set(rawAttrs.map(a => a.categoryAttributeId));
-    for (const def of catAttrs) {
+    for (const def of variantScopedAttrs) {
       if (def.isRequired && !submittedIds.has(def.id)) {
         throw new Error(`الخاصية "${def.name}" مطلوبة لجميع المتغيرات`);
       }
@@ -99,7 +162,7 @@ async function validateVariantAttributes(categoryId, variants) {
     for (const attr of rawAttrs) {
       const def = catAttrMap.get(attr.categoryAttributeId);
       if (!def) {
-        throw new Error(`الخاصية "${attr.categoryAttributeId}" لا تنتمي لتصنيف هذا المنتج أو نطاقها غير مدعوم للمتغيرات`);
+        throw new Error(`الخاصية "${attr.categoryAttributeId}" لا تنتمي لتصنيف هذا المنتج`);
       }
       if (attr.value === undefined || attr.value === null || String(attr.value).trim() === '') {
         throw new Error(`قيمة الخاصية "${def.name}" مطلوبة`);
@@ -127,7 +190,7 @@ async function validateVariantAttributes(categoryId, variants) {
     // Only enforce duplicate-config check when there are actual variant attributes to compare.
     // If the category has no VARIANT/BOTH attributes defined yet, the signature is always "" for
     // every variant — do not block the seller; rely on SKU uniqueness instead.
-    if (catAttrs.length > 0 && signatureParts.length > 0) {
+    if (variantScopedAttrs.length > 0 && signatureParts.length > 0) {
       if (configSignatures.has(signature)) {
         throw new Error(`لا يمكن إضافة متغيرين متطابقين في المواصفات تماماً`);
       }
@@ -166,6 +229,7 @@ class ProductService {
     }
 
     if (productData.isPromoted === undefined) productData.isPromoted = false;
+    if (productData.isTrending === undefined) productData.isTrending = false;
     if (productData.discountPrice !== undefined && productData.discountPrice !== null) {
       productData.discountPrice = parseFloat(productData.discountPrice);
       if (productData.price && productData.discountPrice >= parseFloat(productData.price)) {
@@ -199,11 +263,19 @@ class ProductService {
     // Extract & validate product attributes
     const rawAttributes = Array.isArray(productData.attributes) ? productData.attributes : [];
     delete productData.attributes;
+
+    const scentIds = Array.isArray(productData.scentIds) ? productData.scentIds : undefined;
+    delete productData.scentIds;
+
     await validateProductAttributes(productData.categoryId, rawAttributes);
 
     // Validate variant attributes if product has variants
     if (productData.hasVariants && variants.length > 0) {
       await validateVariantAttributes(productData.categoryId, variants);
+      productData.stockQuantity = variants.reduce(
+        (sum, v) => sum + (parseInt(v.stockQuantity, 10) || 0),
+        0
+      );
     }
 
     let product;
@@ -224,6 +296,7 @@ class ProductService {
                 stockQuantity: parseInt(v.stockQuantity),
                 isActive: v.isActive !== undefined ? v.isActive : true,
                 sortOrder: v.sortOrder || 0,
+                imageUrl: v.imageUrl ? String(v.imageUrl).trim() || null : null,
                 attributes: v.attributes && v.attributes.length > 0
                   ? {
                     create: v.attributes.map(attr => ({
@@ -249,8 +322,22 @@ class ProductService {
           category: { select: { name: true } },
           images: { orderBy: { sortOrder: 'asc' } },
           brand: { select: { name: true, slug: true, logoUrl: true } },
+          ...SCENT_INCLUDE,
         },
       });
+
+      if (scentIds) {
+        await syncProductScents(product.id, scentIds);
+        product = await prisma.product.findUnique({
+          where: { id: product.id },
+          include: {
+            category: { select: { name: true } },
+            images: { orderBy: { sortOrder: 'asc' } },
+            brand: { select: { name: true, slug: true, logoUrl: true } },
+            ...SCENT_INCLUDE,
+          },
+        });
+      }
     } catch (error) {
       if (error.code === 'P2002' && error.meta?.target?.includes('sku')) {
         throw new Error('رقم الصنف (SKU) مستخدم بالفعل، يرجى اختيار رقم آخر.');
@@ -258,11 +345,17 @@ class ProductService {
       throw error;
     }
 
-    return { ...product, categoryName: product.category?.name || null };
+    const mapped = mapProductWithScents({ ...product, categoryName: product.category?.name || null });
+    try {
+      await notificationService.notifyEngagementNewProduct(mapped);
+    } catch (err) {
+      console.error('[products] new product notify:', err.message);
+    }
+    return mapped;
   }
 
   async getProducts(filters, pagination) {
-    const { maxPriceUsd, condition, specialOffers, search, categoryName, categoryId, brandId, attributes: attrFilters } = filters;
+    const { maxPriceUsd, condition, specialOffers, trending, search, categoryName, categoryId, brandId, scentId, scentSlug, attributes: attrFilters } = filters;
     const { pageNumber = 1, pageSize = 10 } = pagination;
 
     // Use status instead of deprecated isHidden
@@ -277,6 +370,10 @@ class ProductService {
       where.discountPrice = { not: null };
     }
 
+    if (trending) {
+      where.isTrending = true;
+    }
+
     if (categoryName) {
       where.category = { name: { equals: categoryName } };
     }
@@ -287,6 +384,12 @@ class ProductService {
 
     if (brandId) {
       where.brandId = brandId;
+    }
+
+    if (scentId) {
+      where.scents = { some: { scentId } };
+    } else if (scentSlug) {
+      where.scents = { some: { scent: { slug: scentSlug, isActive: true } } };
     }
 
     if (search) {
@@ -323,18 +426,40 @@ class ProductService {
       }
     }
 
-    const totalCount = await prisma.product.count({ where });
-
+    // Card payload only — full gallery/scents/description load on detail endpoints
+    // Skip total count (was unused) to avoid an extra DB round-trip per page
     const products = await prisma.product.findMany({
       where,
-      include: {
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        price: true,
+        discountPrice: true,
+        currency: true,
+        condition: true,
+        status: true,
+        stockQuantity: true,
+        hasVariants: true,
+        isPromoted: true,
+        isTrending: true,
+        promotionLabel: true,
+        createdAt: true,
+        categoryId: true,
+        brandId: true,
         category: { select: { name: true } },
-
-        // Fetch first image by sortOrder — avoids blank cards when isPrimary is unset
-        images: { orderBy: { sortOrder: 'asc' }, take: 1 },
+        images: {
+          orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
+          take: 1,
+          select: { id: true, url: true, isPrimary: true, sortOrder: true },
+        },
         brand: { select: { name: true, slug: true } },
       },
-      orderBy: [{ isPromoted: 'desc' }, { createdAt: 'desc' }],
+      // `id` is a unique tiebreaker: without it, rows sharing a createdAt can swap places between
+      // pages, which shows up as duplicated / skipped products while infinite-scrolling.
+      orderBy: trending
+        ? [{ createdAt: 'desc' }, { id: 'asc' }]
+        : [{ isPromoted: 'desc' }, { isTrending: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
       skip: (pageNumber - 1) * pageSize,
       take: pageSize,
     });
@@ -344,11 +469,11 @@ class ProductService {
       filtered = products.filter(p => p.currency !== 'USD' || Number(p.price) <= maxPriceUsd);
     }
 
-    return filtered.map(p => ({
+    return filtered.map((p) => ({
       ...p,
       categoryName: p.category?.name || null,
-      // Provide a single imageUrl field for backward-compat with frontend
       imageUrl: p.images?.[0]?.url ?? null,
+      scents: [],
     }));
   }
 
@@ -359,6 +484,7 @@ class ProductService {
         category: { select: { name: true, slug: true } },
         images: { orderBy: { sortOrder: 'asc' } },
         brand: { select: { name: true, slug: true, logoUrl: true } },
+        ...SCENT_INCLUDE,
         attributes: {
           include: {
             categoryAttribute: {
@@ -382,11 +508,11 @@ class ProductService {
       },
     });
     if (!p) return null;
-    return {
+    return mapProductWithScents({
       ...p,
       categoryName: p.category?.name || null,
       imageUrl: p.images?.[0]?.url ?? null,
-    };
+    });
   }
 
   async getProductBySlug(slug) {
@@ -402,10 +528,11 @@ class ProductService {
 
         images: { orderBy: { sortOrder: 'asc' } },
         brand: { select: { name: true, slug: true, logoUrl: true } },
+        ...SCENT_INCLUDE,
         attributes: {
           include: {
             categoryAttribute: {
-              select: { name: true, slug: true, type: true, isFilterable: true, sortOrder: true },
+              select: { name: true, slug: true, type: true, scope: true, isFilterable: true, sortOrder: true },
             },
           },
           orderBy: { categoryAttribute: { sortOrder: 'asc' } },
@@ -415,7 +542,11 @@ class ProductService {
           orderBy: { sortOrder: 'asc' },
           include: {
             attributes: {
-              include: { categoryAttribute: { select: { name: true, slug: true } } },
+              include: {
+                categoryAttribute: {
+                  select: { id: true, name: true, slug: true, type: true, scope: true },
+                },
+              },
             },
           },
         },
@@ -428,17 +559,27 @@ class ProductService {
       },
     });
     if (!p) return null;
-    return {
+    return mapProductWithScents({
       ...p,
       categoryName: p.category?.name || null,
       imageUrl: p.images?.[0]?.url ?? null,
-    };
+    });
   }
 
   async updateProduct(id, updateData) {
-    const { id: _, createdAt: __, variants, ...dataToUpdate } = updateData;
+    const { id: _, createdAt: __, variants, scentIds, ...dataToUpdate } = updateData;
 
-    if (dataToUpdate.title) {
+    const existing = await prisma.product.findUnique({
+      where: { id },
+      select: { stockQuantity: true, title: true, slug: true, status: true },
+    });
+    if (!existing) throw new Error('Product not found');
+    const previousStock = existing.stockQuantity;
+
+    // SEO: a live product's URL must never change just because the title was edited
+    // (the old URL is already indexed / in the sitemap and would turn into a 404 or redirect).
+    // Only (re)generate the slug while the product is still a Draft or has no slug yet.
+    if (dataToUpdate.title && (!existing.slug || existing.status === 'Draft')) {
       dataToUpdate.slug = await generateUniqueSlug(dataToUpdate.title, prisma, id);
     }
 
@@ -520,11 +661,22 @@ class ProductService {
 
     if (variants && Array.isArray(variants)) {
       if (dataToUpdate.hasVariants) {
+        if (variants.length === 0) {
+          throw new Error('يجب إضافة متغير واحد على الأقل عند تفعيل المتغيرات.');
+        }
+
         // Validate before processing
         await validateVariantAttributes(effectiveCategoryId, variants);
 
         // Identify incoming SKUs
         const incomingSkus = variants.map(v => v.sku).filter(Boolean);
+        if (incomingSkus.length === 0) {
+          throw new Error('كل متغير يحتاج رقم صنف (SKU) صالحاً.');
+        }
+        // Guard: Prisma `notIn: []` matches every row and would wipe all variants.
+        if (incomingSkus.length !== variants.length) {
+          throw new Error('كل متغير يحتاج رقم صنف (SKU) صالحاً.');
+        }
 
         // Delete variants that were removed in the UI
         await prisma.productVariant.deleteMany({
@@ -539,6 +691,7 @@ class ProductService {
             stockQuantity: parseInt(v.stockQuantity),
             isActive: v.isActive !== undefined ? v.isActive : true,
             sortOrder: v.sortOrder || 0,
+            imageUrl: v.imageUrl ? String(v.imageUrl).trim() || null : null,
           };
 
           const existingVariant = await prisma.productVariant.findUnique({ where: { sku: v.sku } });
@@ -584,6 +737,12 @@ class ProductService {
             });
           }
         }
+
+        // Lock product stock to the sum of variant stocks
+        dataToUpdate.stockQuantity = variants.reduce(
+          (sum, v) => sum + (parseInt(v.stockQuantity, 10) || 0),
+          0
+        );
       } else if (dataToUpdate.hasVariants === false) {
         // If hasVariants was toggled to false, do not delete existing variants to preserve history.
         // Instead, just mark them inactive so they don't show up on the storefront.
@@ -632,6 +791,10 @@ class ProductService {
       delete dataToUpdate.attributes;
     }
 
+    if (Array.isArray(scentIds)) {
+      await syncProductScents(id, scentIds);
+    }
+
     let product;
     try {
       product = await prisma.product.update({
@@ -642,6 +805,7 @@ class ProductService {
           brand: { select: { name: true, slug: true, logoUrl: true } },
           images: { orderBy: { sortOrder: 'asc' } },
           variants: true,
+          ...SCENT_INCLUDE,
         },
       });
     } catch (error) {
@@ -651,7 +815,13 @@ class ProductService {
       throw error;
     }
 
-    return product;
+    try {
+      await notificationService.notifyAdminsLowStock(product, previousStock);
+    } catch (err) {
+      console.error('[products] low stock notify:', err.message);
+    }
+
+    return mapProductWithScents(product);
   }
 
   async deleteProduct(id) {

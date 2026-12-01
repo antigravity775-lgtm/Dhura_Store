@@ -1,8 +1,14 @@
 const prisma = require('../prismaClient');
 const { ValidationError } = require('../middleware/errorMiddleware');
 const { uploadBuffer } = require('../utils/cloudinaryClient');
-const { generateUniqueCategorySlug } = require('../utils/slugify');
+const { generateUniqueCategorySlug, categorySlugFromName } = require('../utils/slugify');
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isLatinSeoSlug(value) {
+  const s = String(value || '').trim();
+  return s.length > 0 && !UUID_REGEX.test(s) && !/[\u0600-\u06FF]/.test(s);
+}
 
 class CategoryController {
   /**
@@ -109,7 +115,7 @@ class CategoryController {
         where: { categoryId, status: 'Active' },
         include: {
 
-          images: { orderBy: { sortOrder: 'asc' }, take: 1 },
+          images: { orderBy: { sortOrder: 'asc' }, take: 5 },
           brand: { select: { name: true } },
         },
       });
@@ -153,10 +159,12 @@ class CategoryController {
       const { name, iconUrl, imageUrl, description, parentId, isActive, sortOrder, metaTitle, metaDescription } = req.body;
       if (!name) throw new ValidationError('Category name is required');
 
-      // Slug mirrors the category display name for SEO-friendly URLs.
+      // Latin SEO slug (Arabic names transliterated), same strategy as products.
       let slug = req.body.slug;
-      if (!slug) {
+      if (!slug || !isLatinSeoSlug(slug)) {
         slug = await generateUniqueCategorySlug(name, prisma);
+      } else {
+        slug = categorySlugFromName(slug) || await generateUniqueCategorySlug(name, prisma);
       }
 
       const category = await prisma.category.create({
@@ -218,8 +226,15 @@ class CategoryController {
       }
 
       let slug = req.body.slug !== undefined ? req.body.slug : existing.slug;
-      if (req.body.name && req.body.name !== existing.name && req.body.slug === undefined) {
-        slug = await generateUniqueCategorySlug(req.body.name, prisma, req.params.id);
+      const nextName = req.body.name ?? existing.name;
+      if (req.body.slug !== undefined && isLatinSeoSlug(req.body.slug)) {
+        slug = categorySlugFromName(req.body.slug) || await generateUniqueCategorySlug(nextName, prisma, req.params.id);
+      } else if (
+        (req.body.name && req.body.name !== existing.name && req.body.slug === undefined)
+        || !isLatinSeoSlug(slug)
+      ) {
+        // Name changed, or legacy Arabic/UUID slug — regenerate Latin slug
+        slug = await generateUniqueCategorySlug(nextName, prisma, req.params.id);
       }
 
       const updated = await prisma.category.update({

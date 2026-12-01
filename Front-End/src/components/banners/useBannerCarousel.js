@@ -6,7 +6,7 @@ const SWIPE_THRESHOLD = 50;
  * Auto-rotating carousel with touch swipe + mouse drag navigation.
  * Resets the autoplay timer after manual navigation.
  */
-export function useBannerCarousel({ itemCount = 0, autoPlayMs = 5500, autoPlay = true }) {
+export function useBannerCarousel({ itemCount = 0, autoPlayMs = 5500, autoPlay = true, paused = false }) {
   const [index, setIndex] = useState(0);
   const pointerStart = useRef(null);
   const [autoplayEpoch, setAutoplayEpoch] = useState(0);
@@ -50,12 +50,42 @@ export function useBannerCarousel({ itemCount = 0, autoPlayMs = 5500, autoPlay =
   }, [count, bumpAutoplay]);
 
   useEffect(() => {
-    if (!autoPlay || !hasMultiple) return undefined;
-    const timer = setInterval(() => {
+    if (!autoPlay || paused || !hasMultiple) return undefined;
+    if (typeof window === 'undefined') return undefined;
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (media.matches) return undefined;
+
+    let timer = null;
+
+    const tick = () => {
       setIndex((i) => (i + 1) % count);
-    }, autoPlayMs);
-    return () => clearInterval(timer);
-  }, [autoPlay, hasMultiple, count, autoPlayMs, autoplayEpoch]);
+    };
+
+    const start = () => {
+      if (timer) return;
+      timer = setInterval(tick, autoPlayMs);
+    };
+
+    const stop = () => {
+      if (!timer) return;
+      clearInterval(timer);
+      timer = null;
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else start();
+    };
+
+    // Production tabs often background the page; pause so resume doesn't skip oddly.
+    if (!document.hidden) start();
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [autoPlay, paused, hasMultiple, count, autoPlayMs, autoplayEpoch]);
 
   const finishSwipe = useCallback(
     (startX, endX, startY, endY) => {

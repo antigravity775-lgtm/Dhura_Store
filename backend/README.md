@@ -112,8 +112,85 @@ All API endpoints are available under the `/api` path:
 - Orders: `/api/orders`
 - Admin: `/api/admin`
 - Categories: `/api/categories`
+- App version (mobile): `/api/app/version`
 
 Example: `https://your-project.vercel.app/api/products`
+
+### Mobile app version check
+
+**Public** — no auth. Used by the Expo app on cold start to decide optional vs forced update.
+
+```
+GET /api/app/version?platform=android&version=1.0.5
+```
+
+Query parameters:
+
+| Param | Required | Values |
+|-------|----------|--------|
+| `platform` | yes | `android` \| `ios` |
+| `version` | yes | Semver string, e.g. `1.0.5` or `v1.0.5` |
+
+Success (`200`):
+
+```json
+{
+  "success": true,
+  "data": {
+    "platform": "android",
+    "currentVersion": "1.0.5",
+    "latestVersion": "1.0.6",
+    "minimumVersion": "1.0.5",
+    "updateAvailable": true,
+    "forceUpdate": false,
+    "storeUrl": "https://play.google.com/store/apps/details?id=com.teeb.store",
+    "releaseNotes": "Bug fixes",
+    "enabled": true
+  }
+}
+```
+
+Behavior:
+
+- `updateAvailable`: `current < latestVersion` → optional update prompt; user may continue.
+- `forceUpdate`: `current < minimumVersion` **or** (admin `forceUpdate` flag and update available) → block app until store update.
+- Missing or disabled config → `updateAvailable: false`, `forceUpdate: false` (never locks users out).
+
+Errors:
+
+- `400` `{ "success": false, "message": "..." }` — invalid platform or version
+- `500` — unexpected server/DB error (no stack in production)
+
+**Admin** (requires Admin JWT — same as other `/api/admin` routes):
+
+```
+GET  /api/admin/app-version
+GET  /api/admin/app-version?platform=android
+PUT  /api/admin/app-version
+```
+
+PUT body example:
+
+```json
+{
+  "platform": "android",
+  "latestVersion": "1.1.0",
+  "minimumVersion": "1.1.0",
+  "forceUpdate": false,
+  "storeUrl": "https://play.google.com/store/apps/details?id=com.teeb.store",
+  "releaseNotes": "Bug fixes and performance improvements",
+  "enabled": true
+}
+```
+
+Unauthorized callers receive `401` / `403` via existing auth middleware.
+
+After deploying schema changes:
+
+```bash
+cd backend
+npx prisma migrate deploy
+```
 
 ## Serverless Considerations
 

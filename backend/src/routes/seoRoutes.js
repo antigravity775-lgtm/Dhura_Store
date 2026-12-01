@@ -16,10 +16,15 @@ router.get('/sitemap.xml', asyncHandler(seoController.getSitemap));
 // Sitemap index (references sub-sitemaps)
 router.get('/sitemap-index.xml', asyncHandler(seoController.getSitemapIndex));
 
-// Individual sitemaps
+// Individual sitemaps (proxied at www.6eeb.com/sitemap-*.xml)
 router.get('/sitemap-products.xml', asyncHandler(seoController.getSitemapProducts));
 router.get('/sitemap-categories.xml', asyncHandler(seoController.getSitemapCategories));
+router.get('/sitemap-brands.xml', asyncHandler(seoController.getSitemapBrands));
+router.get('/sitemap-scents.xml', asyncHandler(seoController.getSitemapScents));
 router.get('/sitemap-static.xml', asyncHandler(seoController.getSitemapStatic));
+
+// JSON summary used by the admin SEO checker
+router.get('/status', asyncHandler(seoController.getStatus));
 
 // robots.txt (proxied by Vercel from /robots.txt)
 router.get('/robots.txt', asyncHandler(seoController.getRobots));

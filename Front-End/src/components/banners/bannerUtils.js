@@ -70,6 +70,16 @@ export function normalizeBannerList(data) {
   return data ? [data] : [];
 }
 
+const DEFAULT_TICKER_SPEED_PX_PER_SEC = 55;
+const TICKER_SPEED_MIN = 20;
+const TICKER_SPEED_MAX = 150;
+
+export function clampTickerSpeedPxPerSec(value, fallback = DEFAULT_TICKER_SPEED_PX_PER_SEC) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(TICKER_SPEED_MAX, Math.max(TICKER_SPEED_MIN, Math.round(n)));
+}
+
 export function filterVisibleBanners(banners, isMobile) {
   const list = normalizeBannerList(banners);
   if (!list.length) return [];

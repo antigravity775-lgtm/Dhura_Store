@@ -12,6 +12,18 @@
 const BASE_URL = 'https://www.6eeb.com';
 
 /**
+ * Other spellings people search for ("Teeb", "TEEB", "طيب"). Google uses
+ * WebSite/Organization alternateName to connect those searches to this site.
+ * Keep in sync with SITE_ALTERNATE_NAMES in api/ssr.js.
+ */
+export const SITE_ALTERNATE_NAMES = ['طيب', 'Teeb', 'TEEB'];
+
+function alternateNamesFor(brand = {}) {
+  const short = brand.siteShortName || 'TEEB';
+  return [...new Set([...SITE_ALTERNATE_NAMES, short, brand.siteName].filter(Boolean))].filter((n) => n !== short);
+}
+
+/**
  * Currency code mapping from internal enum to ISO 4217
  */
 const CURRENCY_ISO = {
@@ -60,7 +72,7 @@ export function buildProductSchema(product) {
     sku: product.id,
     brand: {
       '@type': 'Brand',
-      name: product.categoryName || 'TEEB',
+      name: product.brand?.name || 'TEEB',
     },
     offers: {
       '@type': 'Offer',
@@ -110,18 +122,29 @@ export function buildBreadcrumbSchema(items) {
 /**
  * Build Organization structured data
  *
- * @param {Object} storeInfo - Store settings from API
+ * @param {Object} siteConfig - Merged public site config (brand, media, seo, contact, social)
  * @returns {Object} JSON-LD Organization schema
  */
-export function buildOrganizationSchema(storeInfo = {}) {
+export function buildOrganizationSchema(siteConfig = {}) {
+  const brand = siteConfig.brand || {};
+  const media = siteConfig.media || {};
+  const seo = siteConfig.seo || {};
+  const contact = siteConfig.contact || {};
+  const social = siteConfig.social || {};
+
+  const logoUrl = media.logoUrl || '/Logo_192.png';
+  const ogImage = media.ogImageUrl || seo.ogImageUrl || '/og-share.png';
+  const abs = (url) => (url?.startsWith('http') ? url : `${BASE_URL}${url.startsWith('/') ? url : `/${url}`}`);
+
   const schema = {
     '@context': 'https://schema.org',
     '@type': 'Organization',
-    name: 'TEEB | طيب',
+    name: brand.siteShortName || 'TEEB',
+    alternateName: alternateNamesFor(brand),
     url: BASE_URL,
-    logo: `${BASE_URL}/Logo.png`,
-    image: `${BASE_URL}/og-share.png`,
-    description: storeInfo.seoDescription || 'متجر العطور الفاخرة الأصلية في اليمن',
+    logo: abs(logoUrl),
+    image: abs(ogImage),
+    description: seo.description || brand.description || 'متجر العطور الفاخرة الأصلية في اليمن',
     contactPoint: {
       '@type': 'ContactPoint',
       contactType: 'customer service',
@@ -130,16 +153,16 @@ export function buildOrganizationSchema(storeInfo = {}) {
     sameAs: [],
   };
 
-  if (storeInfo.contactPhone) {
-    schema.contactPoint.telephone = storeInfo.contactPhone;
+  if (contact.phone) {
+    schema.contactPoint.telephone = contact.phone;
   }
-  if (storeInfo.contactEmail) {
-    schema.contactPoint.email = storeInfo.contactEmail;
+  if (contact.email) {
+    schema.contactPoint.email = contact.email;
   }
-  if (storeInfo.instagramUrl) schema.sameAs.push(storeInfo.instagramUrl);
-  if (storeInfo.facebookUrl) schema.sameAs.push(storeInfo.facebookUrl);
-  if (storeInfo.twitterUrl) schema.sameAs.push(storeInfo.twitterUrl);
-  if (storeInfo.whatsappUrl) schema.sameAs.push(storeInfo.whatsappUrl);
+  if (social.instagram) schema.sameAs.push(social.instagram);
+  if (social.facebook) schema.sameAs.push(social.facebook);
+  if (social.twitter) schema.sameAs.push(social.twitter);
+  if (contact.whatsapp) schema.sameAs.push(contact.whatsapp);
 
   return schema;
 }
@@ -149,12 +172,15 @@ export function buildOrganizationSchema(storeInfo = {}) {
  *
  * @returns {Object} JSON-LD WebSite schema
  */
-export function buildWebSiteSchema() {
+export function buildWebSiteSchema(siteConfig = {}) {
+  const brand = siteConfig.brand || {};
   return {
     '@context': 'https://schema.org',
     '@type': 'WebSite',
-    name: 'TEEB | طيب',
+    name: brand.siteShortName || 'TEEB',
+    alternateName: alternateNamesFor(brand),
     url: BASE_URL,
+    inLanguage: 'ar',
     potentialAction: {
       '@type': 'SearchAction',
       target: {

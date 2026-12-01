@@ -1,6 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Search,
   ShoppingBag,
@@ -8,18 +7,16 @@ import {
   X,
   Sun,
   Moon,
-  Zap,
-  Coffee,
   Heart,
   LogIn,
   LogOut,
   User,
   Package,
-  Store,
   Crown,
   Home,
   BadgePercent,
   Sparkles,
+  TrendingUp,
   Info,
   Phone,
   MapPin,
@@ -32,92 +29,81 @@ import { useFavorites } from "../context/FavoritesContext";
 import { useTheme } from "../context/ThemeContext";
 import * as api from "../services/api";
 import Footer from "./Footer";
-import MobileBottomNav from "./MobileBottomNav";
+import BrandTrio from "./BrandTrio";
+import MobileBottomNav, { hasMobileBottomNav } from "./MobileBottomNav";
+import HomeCategoryTabs from "./HomeCategoryTabs";
 import BannerRenderer from "./BannerRenderer";
 import { useLocation } from "react-router-dom";
+import { useSiteConfig } from "../context/SiteConfigContext";
+import { themePage } from "../config/themeTokens";
+import { useTranslation } from "react-i18next";
+import { useLocale } from "../context/LocaleContext";
+import { isShopChromeRoute } from "../utils/marketplaceNav";
 
-const logo = "/Logo_192.png";
-
-const brandEnClass =
-  "whitespace-nowrap font-serif leading-none tracking-wider lg:tracking-widest text-slate-900 dark:text-white font-medium drop-shadow-sm";
-const brandArClass =
-  "whitespace-nowrap font-serif leading-none tracking-wider lg:tracking-widest text-slate-900 dark:text-white font-bold drop-shadow-sm";
-
-const desktopNavLinks = [
-  { to: "/", label: "الرئيسية" },
-  { to: "/products", label: "المنتجات" },
-  { to: "/categories", label: "الفئات" },
-  { to: "/products?promoted=true", label: "العروض" },
-];
-const Layout = React.memo(({ children }) => {
+const Layout = React.memo(({ children, homeMarketplace = false, hideMobileHeader = false }) => {
   const { user, isAuthenticated, isAdmin, logout } = useAuth();
   const { cartCount } = useCart();
   const { favoritesCount } = useFavorites();
   const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const [searchParams] = useSearchParams();
+  const search = searchParams.toString() ? `?${searchParams.toString()}` : '';
+  const isProductsPage = pathname === '/products';
+  const showShopChrome = isShopChromeRoute(pathname) && !hideMobileHeader;
+  const isHomePage = pathname === '/' || pathname === '';
+  // Shop chrome hides footer on mobile elsewhere; home always shows it.
+  const showFooterOnMobile = isHomePage || !showShopChrome;
+  // Bottom chrome: the fixed tab bar (+ a sticky buy/checkout bar on product & cart pages)
+  // must never cover page content or the footer's last row.
+  const navVisible = hasMobileBottomNav(pathname);
+  const hasStickyBar = pathname.startsWith('/product/') || pathname.startsWith('/cart');
+  const mobileBottomInsetClass = navVisible
+    ? 'max-md:pb-[calc(var(--mobile-nav-h)+var(--mobile-cta-h))]'
+    : '';
+  const mobileSearchTopClass = showShopChrome ? 'top-24 sm:top-[6.5rem]' : 'top-14 sm:top-16';
+  const searchFromUrl = isProductsPage ? (searchParams.get('search') || '') : '';
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [desktopSearchOpen, setDesktopSearchOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const desktopSearchInputRef = useRef(null);
-  const [storeInfo, setStoreInfo] = useState(() => {
-    try {
-      const cached = localStorage.getItem('teeb_store_info');
-      if (cached) return JSON.parse(cached);
-    } catch { return null; }
-    return null;
-  });
+  const { config } = useSiteConfig();
+  const { t } = useTranslation();
+  const { dir, changeLanguage, language } = useLocale();
 
-  // Teeb Logo Intro Animation State
-  // "center" -> "moving" -> "done"
-  const [introStage, setIntroStage] = useState(() => {
-    return sessionStorage.getItem("teeb_intro_seen") ? "done" : "center";
-  });
+  const desktopNavLinks = useMemo(() => ([
+    { to: "/", label: t("nav.home") },
+    { to: "/products", label: t("nav.products") },
+    { to: "/categories", label: t("nav.categories") },
+    { to: "/scents", label: t("nav.scents") },
+    { to: "/products?promoted=true", label: t("nav.offers") },
+    { to: "/products?trending=true", label: t("nav.trending") },
+  ]), [t]);
 
-  useEffect(() => {
-    if (introStage === "center") {
-      const t = setTimeout(() => {
-        setIntroStage("moving");
-        window.dispatchEvent(new Event("teebLogoMoving"));
-      }, 800);
-      return () => clearTimeout(t);
-    }
-    if (introStage === "moving") {
-      const t = setTimeout(() => {
-        setIntroStage("done");
-        sessionStorage.setItem("teeb_intro_seen", "true");
-      }, 550); // 800ms + 550ms = 1350ms
-      return () => clearTimeout(t);
-    }
-  }, [introStage]);
+  const brandWordClass = showShopChrome
+    ? 'text-stone-50 max-md:text-stone-50 md:text-slate-900 md:dark:text-white'
+    : 'text-slate-900 dark:text-white';
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 10);
     window.addEventListener("scroll", handleScroll, { passive: true });
 
-    // Fetch dynamic store info for footer
-    api
-      .getStoreInfo()
-      .then((data) => {
-        try { localStorage.setItem('teeb_store_info', JSON.stringify(data)); } catch { }
-        setStoreInfo(data);
-      })
-      .catch((err) => console.error("Failed to load store info:", err));
-
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
   useEffect(() => {
-    setDesktopSearchOpen(false);
-  }, [pathname]);
+    if (isProductsPage) {
+      setSearchQuery(searchFromUrl);
+    }
+  }, [isProductsPage, searchFromUrl]);
 
   useEffect(() => {
-    if (desktopSearchOpen) {
-      desktopSearchInputRef.current?.focus();
-    }
-  }, [desktopSearchOpen]);
+    setMobileSearchOpen(false);
+    setDesktopSearchOpen(false);
+    setIsMobileMenuOpen(false);
+  }, [pathname, searchParams]);
 
   const handleLogout = useCallback(() => {
     logout();
@@ -135,195 +121,127 @@ const Layout = React.memo(({ children }) => {
       }
       setIsMobileMenuOpen(false);
       setDesktopSearchOpen(false);
+      setMobileSearchOpen(false);
     },
     [searchQuery, navigate],
   );
 
-  const searchInputClass =
-    "block w-full pr-11 pl-4 py-2.5 border border-gray-200 dark:border-gold-800 rounded-full bg-gray-50/80 dark:bg-gold-950/60 text-slate-900 dark:text-gold-50 placeholder-gray-400 dark:placeholder-gold-600 focus:outline-none focus:bg-white dark:focus:bg-gold-950/80 focus:ring-2 focus:ring-gold-500/40 focus:border-gold-400 transition-all shadow-sm text-sm text-right";
+  const desktopSearchInputClass =
+    "block w-full pr-11 pl-4 py-2.5 border border-slate-200 dark:border-slate-700 rounded-full bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/40 focus-visible:border-gold-400 transition-all shadow-sm text-sm text-right";
 
-  const isHomePage = pathname === '/';
-  const headerOverHero = isHomePage && !scrolled && introStage === 'done';
-  const isIntroActive = introStage !== "done";
+  const renderDesktopSearchForm = (className = "", autoFocus = false) => (
+    <form onSubmit={handleSearch} className={`relative w-full group ${className}`.trim()}>
+      <div className="absolute inset-y-0 right-0 pr-4 flex items-center pointer-events-none">
+        <Search className="h-5 w-5 text-gray-400 dark:text-slate-500 group-focus-within:text-gold-500 transition-colors" />
+      </div>
+      <input
+        type="text"
+        value={searchQuery}
+        onChange={(e) => setSearchQuery(e.target.value)}
+        autoFocus={autoFocus}
+        className={desktopSearchInputClass}
+        placeholder={t("nav.searchPlaceholder")}
+      />
+    </form>
+  );
+
+  const mobileNavLinkClass =
+    'flex items-center gap-3 px-4 py-3 text-sm font-semibold text-stone-800 dark:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800/80 rounded-xl transition-colors';
+
+  const mobileMenuDividerClass = 'h-px bg-stone-200/80 dark:bg-stone-700/80 my-1 mx-2';
 
   return (
     <div
-      className="min-h-screen bg-bone dark:bg-slate-950 flex flex-col font-sans transition-colors duration-300"
-      dir="rtl"
+      className={`min-h-screen ${themePage} flex flex-col font-sans transition-colors duration-300`}
+      dir={dir}
+      style={{ '--mobile-cta-h': navVisible && hasStickyBar ? '4.0625rem' : '0px' }}
     >
-      {/* Intro Overlay Background */}
-      <AnimatePresence>
-        {introStage === "center" && (
-          <motion.div
-            key="intro-overlay"
-            className="fixed inset-0 z-[9998] bg-[#F5F2EC] dark:bg-[#111111] pointer-events-none"
-            initial={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.55, ease: "easeInOut" }}
-          />
-        )}
-      </AnimatePresence>
-
-      {/* Centered Logo for Intro */}
-      {/* Centered Logo for Intro */}
-      <AnimatePresence>
-        {introStage === "center" && (
-          <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center pointer-events-none">
-            <div className="flex flex-row items-center gap-4 md:gap-6 mt-[-10vh]" dir="ltr">
-
-              {/* English Text (Left) */}
-              <motion.div
-                layoutId="teeb-brand-text-en"
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.4, delay: 0.3 }}
-              >
-                <span className={`${brandEnClass} text-2xl sm:text-3xl md:text-5xl`}>
-                  TEEB
-                </span>
-              </motion.div>
-
-              {/* Icon (Center) */}
-              <motion.div
-                layoutId="teeb-brand-icon"
-                initial={{ opacity: 0, scale: 0.78 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{
-                  opacity: { duration: 0.15, delay: 0.1 },
-                  scale: { type: "spring", damping: 14, stiffness: 110, delay: 0.15 }
-                }}
-                className="relative w-16 h-16 sm:w-24 sm:h-24 md:w-36 md:h-36 rounded-[0.8rem] md:rounded-2xl overflow-hidden shadow-2xl ring-2 ring-gold-400/30"
-              >
-                <img
-                  src={logo}
-                  alt="شعار TEEB"
-                  className="w-full h-full object-contain"
-                />
-              </motion.div>
-
-              {/* Arabic Text (Right) */}
-              <motion.div
-                layoutId="teeb-brand-text-ar"
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.4, delay: 0.3 }}
-              >
-                <span className={`${brandArClass} text-2xl sm:text-3xl md:text-5xl`}>
-                  طــيـــــب
-                </span>
-              </motion.div>
-
-            </div>
-          </div>
-        )}
-      </AnimatePresence>
-
       {/* شريط التنقل / Navigation Bar */}
+      <div className={`sticky top-0 z-50 ${hideMobileHeader ? 'max-md:hidden' : ''}`}>
       <header
-        className={`sticky top-0 transition-all duration-300 ${isIntroActive ? "z-[10000]" : "z-50"
-          } ${isIntroActive && introStage === "center"
-            ? "bg-transparent border-transparent shadow-none"
+        className={`transition-all duration-300 ${
+          showShopChrome
+            ? 'max-md:bg-[#2B1218] max-md:border-b max-md:border-gold-500/20 max-md:shadow-md max-md:shadow-black/10'
             : scrolled
-              ? "bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl shadow-md border-b border-gray-100 dark:border-slate-800"
-              : "bg-white/70 dark:bg-slate-900/70 backdrop-blur-lg border-b border-gray-200 dark:border-slate-800 shadow-sm"
-          }`}
+              ? 'bg-site-surface/80 dark:bg-site-surface-dark/80 backdrop-blur-xl shadow-md border-b border-site-border/60 dark:border-site-border-dark/60'
+              : 'bg-site-surface/70 dark:bg-site-surface-dark/70 backdrop-blur-lg border-b border-site-border dark:border-site-border-dark shadow-sm'
+        } ${
+          showShopChrome
+            ? 'md:bg-site-surface/70 md:dark:bg-site-surface-dark/70 md:backdrop-blur-lg md:border-b md:border-site-border md:dark:border-site-border-dark md:shadow-sm'
+            : ''
+        } ${
+          showShopChrome && scrolled
+            ? 'md:bg-site-surface/80 md:dark:bg-site-surface-dark/80 md:backdrop-blur-xl md:shadow-md'
+            : ''
+        }`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className={`grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-2 sm:gap-x-3 h-14 sm:h-16 ${introStage === "center" ? "invisible" : ""}`}>
-
-            {/* 1. START / RIGHT SIDE (Search + Mobile Menu) */}
-            <div className="flex items-center gap-2 min-w-0">
+        <div className="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8">
+          {/* Side columns keep a min width so Search / Fav never clip behind the brand */}
+          <div className="grid grid-cols-[minmax(5.25rem,1fr)_auto_minmax(5.25rem,1fr)] items-center gap-x-1 sm:gap-x-3 min-h-[3.25rem] sm:min-h-16 py-1">
+            {/* START / RIGHT SIDE (Menu + Search) */}
+            <div className="flex items-center justify-start gap-0 sm:gap-1 min-w-0">
               <button
-                className="md:hidden p-2 text-gray-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white focus:outline-none focus:bg-gray-100 dark:focus:bg-slate-800 rounded-xl transition-colors"
+                className={`md:hidden p-2 min-w-[40px] min-h-[40px] flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/40 rounded-xl transition-colors ${
+                  showShopChrome
+                    ? 'text-stone-200 hover:text-white hover:bg-white/10'
+                    : 'text-gray-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white focus-visible:bg-gray-100 dark:focus-visible:bg-slate-800'
+                }`}
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
                 aria-label="فتح القائمة"
               >
-                {isMobileMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+                {isMobileMenuOpen ? <X className="h-5 w-5 sm:h-6 sm:w-6" /> : <Menu className="h-5 w-5 sm:h-6 sm:w-6" />}
               </button>
 
-              {/* Full search bar — xl+ */}
-              <div className="hidden xl:block w-full max-w-sm min-w-0">
-                <form onSubmit={handleSearch} className="relative w-full group">
-                  <div className="absolute inset-y-0 right-0 pr-4 flex items-center pointer-events-none">
-                    <Search className="h-5 w-5 text-gray-400 dark:text-slate-500 group-focus-within:text-gold-500 transition-colors" />
-                  </div>
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className={searchInputClass}
-                    placeholder="ابحث عن المنتجات..."
-                  />
-                </form>
-              </div>
-
-              {/* Search icon — md to xl */}
-              <button
-                type="button"
-                onClick={() => setDesktopSearchOpen((open) => !open)}
-                aria-label="بحث عن المنتجات"
-                aria-expanded={desktopSearchOpen}
-                className={`hidden md:flex xl:hidden p-2.5 rounded-xl border transition-all ${
-                  desktopSearchOpen
-                    ? "border-gold-400 bg-gold-50 dark:bg-gold-900/30 text-gold-600 dark:text-gold-300"
-                    : "border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-gold-300 hover:text-gold-600 dark:hover:text-gold-300 hover:bg-gold-50/60 dark:hover:bg-gold-900/20"
-                }`}
-              >
-                <Search className="h-5 w-5" />
-              </button>
+              {/* بحث الجوال — يمين الهيدر */}
+              {!isProductsPage && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileSearchOpen((open) => !open);
+                    setIsMobileMenuOpen(false);
+                  }}
+                  className={`md:hidden p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/40 ${
+                    mobileSearchOpen
+                      ? showShopChrome
+                        ? 'text-gold-400 bg-white/15'
+                        : 'text-gold-600 dark:text-gold-300 bg-gold-50 dark:bg-gold-900/40'
+                      : showShopChrome
+                        ? 'text-stone-200 hover:text-white hover:bg-white/10'
+                        : 'text-gray-500 dark:text-slate-400 hover:text-gold-600 dark:hover:text-gold-300 hover:bg-gold-50 dark:hover:bg-gold-500/10'
+                  }`}
+                  aria-label="بحث"
+                  aria-expanded={mobileSearchOpen}
+                >
+                  <Search className="h-5 w-5" />
+                </button>
+              )}
             </div>
 
-            {/* 2. CENTER / LOGO */}
-            <Link
-              to="/"
-              className="flex-shrink-0 flex items-center gap-3 cursor-pointer group select-none px-1"
-            >
-              {introStage !== "center" && (
-                <div className="flex items-center gap-1.5 sm:gap-2 md:gap-3 lg:gap-4" dir="ltr">
-                  <motion.div
-                    layoutId="teeb-brand-text-en"
-                    transition={{ type: "spring", damping: 24, stiffness: 140 }}
-                  >
-                    <span className={`${brandEnClass} text-xs sm:text-sm md:text-lg lg:text-2xl`}>
-                      TEEB
-                    </span>
-                  </motion.div>
+            {/* CENTER / BRAND — own grid cell, never overlapped */}
+            <BrandTrio size="header" wordClassName={brandWordClass} />
 
-                  <motion.div
-                    layoutId="teeb-brand-icon"
-                    transition={{ type: "spring", damping: 24, stiffness: 140 }}
-                    className="relative w-7 h-7 sm:w-8 sm:h-8 md:w-10 md:h-10 lg:w-14 lg:h-14 rounded-md lg:rounded-xl overflow-hidden shadow-md ring-1 ring-gold-400/30"
-                  >
-                    <img
-                      src={logo}
-                      alt="شعار TEEB"
-                      width="56"
-                      height="56"
-                      fetchpriority="high"
-                      className="w-full h-full object-contain transition-transform group-hover:scale-105 duration-300"
-                    />
-                    <div className="absolute top-0 right-0 w-2 h-2 bg-gold-400 rounded-full border border-white animate-pulse hidden lg:block" />
-                  </motion.div>
-
-                  <motion.div
-                    layoutId="teeb-brand-text-ar"
-                    transition={{ type: "spring", damping: 24, stiffness: 140 }}
-                  >
-                    <span className={`${brandArClass} text-xs sm:text-sm md:text-lg lg:text-2xl`}>
-                      طــيـــــب
-                    </span>
-                  </motion.div>
-                </div>
+            {/* END / LEFT SIDE (compact actions — icon-first so brand never gets blocked) */}
+            <div className="flex items-center justify-end gap-0 sm:gap-1 min-w-0">
+              {/* Desktop search — icon toggle only (full bar opens below) */}
+              {!isProductsPage && (
+                <button
+                  type="button"
+                  onClick={() => setDesktopSearchOpen((open) => !open)}
+                  className={`hidden md:flex items-center justify-center p-2 rounded-xl border transition-all flex-shrink-0 ${
+                    desktopSearchOpen
+                      ? 'border-gold-400 bg-gold-50 text-gold-600 dark:bg-gold-900/40 dark:border-gold-600 dark:text-gold-300'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-gold-300 hover:text-gold-600 dark:hover:border-gold-700 dark:hover:text-gold-300'
+                  }`}
+                  aria-label="بحث"
+                  aria-expanded={desktopSearchOpen}
+                >
+                  <Search className="h-5 w-5" />
+                </button>
               )}
-            </Link>
 
-            {/* 3. END / LEFT SIDE (Actions) */}
-            <div className="flex items-center justify-end gap-1 sm:gap-2 min-w-0">
-              {/* EN: Dark Mode Toggle Button — accessible in both desktop and mobile
-                  AR: زر تبديل الوضع الداكن — متاح في سطح المكتب والجوال */}
               <button
                 onClick={toggleTheme}
-                className="hidden p-2 rounded-xl text-gray-500 dark:text-slate-400 hover:text-gold-500 dark:hover:text-gold-400 hover:bg-gold-50 dark:hover:bg-gold-500/10 transition-all duration-200 focus:outline-none"
+                className="hidden p-2 rounded-xl text-gray-500 dark:text-slate-400 hover:text-gold-500 dark:hover:text-gold-400 hover:bg-gold-50 dark:hover:bg-gold-500/10 transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/40"
                 aria-label={
                   isDark ? "تفعيل الوضع الفاتح" : "تفعيل الوضع الداكن"
                 }
@@ -336,88 +254,85 @@ const Layout = React.memo(({ children }) => {
                 )}
               </button>
 
-              {/* لوحة المسؤول / Admin Panel */}
+              {/* Admin — icon only in storefront header (never crowds the brand) */}
               {isAdmin && (
-                <>
-                  <Link
-                    to="/admin"
-                    className="hidden xl:flex items-center gap-1.5 px-3.5 py-2 border border-purple-200 dark:border-purple-700 rounded-xl text-sm font-bold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/30 hover:bg-purple-100 dark:hover:bg-purple-900/50 hover:border-purple-300 dark:hover:border-purple-600 hover:shadow-sm transition-all"
-                  >
-                    <Crown className="w-4 h-4" />
-                    لوحة المسؤول
-                  </Link>
-                  <Link
-                    to="/admin"
-                    title="لوحة المسؤول"
-                    className="hidden sm:flex xl:hidden p-2 border border-purple-200 dark:border-purple-700 rounded-xl text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/30 hover:bg-purple-100 dark:hover:bg-purple-900/50 transition-all"
-                  >
-                    <Crown className="w-4 h-4" />
-                  </Link>
-                </>
+                <Link
+                  to="/admin"
+                  title="لوحة المسؤول"
+                  aria-label="لوحة المسؤول"
+                  className="hidden sm:flex items-center justify-center p-2 border border-purple-200 dark:border-purple-700 rounded-xl text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/30 hover:bg-purple-100 dark:hover:bg-purple-900/50 transition-all flex-shrink-0"
+                >
+                  <Crown className="w-4 h-4" />
+                </Link>
               )}
 
+              {/* Orders — icon only */}
               {isAuthenticated && (
-                <>
-                  <Link
-                    to="/my-orders"
-                    className="hidden xl:flex items-center gap-1.5 px-3.5 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-gold-50 dark:hover:bg-gold-900/30 hover:border-gold-300 dark:hover:border-gold-700 hover:text-gold-700 dark:hover:text-gold-300 hover:shadow-sm transition-all"
-                  >
-                    <Package className="w-4 h-4" />
-                    طلباتي
-                  </Link>
-                  <Link
-                    to="/my-orders"
-                    title="طلباتي"
-                    className="hidden sm:flex xl:hidden p-2 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-gold-50 dark:hover:bg-gold-900/30 hover:border-gold-300 dark:hover:border-gold-700 transition-all"
-                  >
-                    <Package className="w-4 h-4" />
-                  </Link>
-                </>
+                <Link
+                  to="/my-orders"
+                  title="طلباتي"
+                  aria-label="طلباتي"
+                  className="hidden sm:flex items-center justify-center p-2 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-gold-50 dark:hover:bg-gold-900/30 hover:border-gold-300 dark:hover:border-gold-700 transition-all flex-shrink-0"
+                >
+                  <Package className="w-4 h-4" />
+                </Link>
               )}
 
-              {/* المفضلة / Favorites */}
+              {/* Favorites */}
               <Link
                 to="/favorites"
-                className="flex p-1.5 sm:p-2 text-gray-400 dark:text-gold-700 hover:text-rose-500 dark:hover:text-rose-400 transition-colors focus:outline-none rounded-xl hover:bg-rose-50 dark:hover:bg-rose-500/10 relative"
-                title="المفضلة"
+                className={`flex items-center justify-center min-w-[40px] min-h-[40px] p-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/40 rounded-xl relative flex-shrink-0 ${
+                  showShopChrome
+                    ? 'max-md:text-stone-200 max-md:hover:text-white max-md:hover:bg-white/10'
+                    : 'text-gray-400 dark:text-gold-700 hover:text-rose-500 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10'
+                }`}
+                aria-label={favoritesCount > 0 ? `المفضلة، ${favoritesCount} منتج` : 'المفضلة'}
               >
-                <Heart className="h-5 w-5" />
-                {favoritesCount > 0 && (
-                  <span className="absolute -top-0.5 -left-1 min-w-[18px] h-[18px] bg-rose-500 rounded-full text-[10px] font-bold text-white flex items-center justify-center border-[1.5px] border-white dark:border-gold-950 px-1">
-                    {favoritesCount > 99 ? "99+" : favoritesCount}
-                  </span>
-                )}
+                <span className="relative inline-flex">
+                  <Heart className="h-5 w-5" />
+                  {favoritesCount > 0 && (
+                    <span className="absolute -top-1.5 -end-1.5 min-w-[14px] h-[14px] px-0.5 bg-rose-500 rounded-full text-[8px] font-bold leading-none text-white flex items-center justify-center border border-white dark:border-gold-950 pointer-events-none">
+                      {favoritesCount > 99 ? "99+" : favoritesCount}
+                    </span>
+                  )}
+                </span>
               </Link>
 
-              {/* سلة التسوق / Cart */}
+              {/* Cart — desktop / non-shop only; mobile shop uses bottom nav */}
               <Link
                 to="/cart"
-                className="p-2 text-gray-500 dark:text-gold-600 hover:text-gold-600 dark:hover:text-gold-400 transition-colors relative group focus:outline-none rounded-xl hover:bg-gold-50 dark:hover:bg-gold-500/10"
+                className={`p-2 transition-colors relative group focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/40 rounded-xl flex-shrink-0 ${
+                  showShopChrome ? 'hidden md:inline-flex' : ''
+                } ${
+                  showShopChrome
+                    ? 'max-md:text-stone-200 max-md:hover:text-white max-md:hover:bg-white/10'
+                    : 'text-gray-500 dark:text-gold-600 hover:text-gold-600 dark:hover:text-gold-400 hover:bg-gold-50 dark:hover:bg-gold-500/10'
+                }`}
               >
-                <ShoppingBag className="h-5 w-5 group-hover:scale-110 transition-transform" />
-                {cartCount > 0 && (
-                  <span className="absolute -top-0.5 -left-1 min-w-[18px] h-[18px] bg-gold-500 rounded-full text-[10px] font-bold text-white flex items-center justify-center border-[1.5px] border-white dark:border-gold-950 px-1">
-                    {cartCount > 99 ? "99+" : cartCount}
-                  </span>
-                )}
+                <span className="relative inline-flex">
+                  <ShoppingBag className="h-5 w-5 group-hover:scale-110 transition-transform" />
+                  {cartCount > 0 && (
+                    <span className="absolute -top-1.5 -end-1.5 min-w-[14px] h-[14px] px-0.5 bg-gold-500 rounded-full text-[8px] font-bold leading-none text-white flex items-center justify-center border border-white dark:border-gold-950 pointer-events-none">
+                      {cartCount > 99 ? "99+" : cartCount}
+                    </span>
+                  )}
+                </span>
               </Link>
 
-              {/* تسجيل الدخول / الملف الشخصي */}
+              {/* Profile / Login — avatar only (name in title tooltip) */}
               {isAuthenticated ? (
-                <div className="hidden sm:flex items-center gap-1.5 xl:gap-2">
+                <div className="hidden sm:flex items-center gap-0.5 flex-shrink-0">
                   <Link
                     to="/profile"
-                    title={user?.fullName || "الملف الشخصي"}
-                    className="flex items-center gap-2 px-2 xl:px-3 py-2 bg-gold-50 dark:bg-gold-900/40 rounded-xl border border-gold-100 dark:border-gold-800 hover:bg-gold-100 dark:hover:bg-gold-900/60 transition-colors"
+                    title={user?.fullName || 'الملف الشخصي'}
+                    aria-label={user?.fullName || 'الملف الشخصي'}
+                    className="flex items-center justify-center p-1.5 bg-gold-50 dark:bg-gold-900/40 rounded-xl border border-gold-100 dark:border-gold-800 hover:bg-gold-100 dark:hover:bg-gold-900/60 transition-colors"
                   >
-                    <div className="w-7 h-7 rounded-full bg-gold-500 flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
+                    <div className="w-7 h-7 rounded-full bg-gold-500 flex items-center justify-center text-white text-xs font-bold">
                       {user?.fullName?.charAt(0) || (
                         <User className="w-4 h-4" />
                       )}
                     </div>
-                    <span className="hidden xl:inline text-sm font-semibold text-gold-900 dark:text-gold-200 max-w-[100px] truncate">
-                      {user?.fullName || "المستخدم"}
-                    </span>
                   </Link>
                   <button
                     onClick={handleLogout}
@@ -430,120 +345,144 @@ const Layout = React.memo(({ children }) => {
               ) : (
                 <Link
                   to="/auth"
-                  title="تسجيل الدخول"
-                  className="hidden sm:flex items-center gap-1.5 px-3 lg:px-4 py-2.5 bg-gold-500 text-white rounded-xl text-sm font-bold hover:bg-gold-400 transition-all shadow-sm hover:shadow-md active:scale-[0.98]"
+                  className="hidden sm:flex items-center justify-center gap-1.5 px-3 py-2 bg-gold-500 text-white rounded-xl text-sm font-bold hover:bg-gold-400 transition-all shadow-sm hover:shadow-md active:scale-[0.98] flex-shrink-0"
                 >
-                  <LogIn className="w-4 h-4 flex-shrink-0" />
+                  <LogIn className="w-4 h-4" />
                   <span className="hidden lg:inline">تسجيل الدخول</span>
                 </Link>
               )}
-
-              {/* Mobile Menu Button is now on the START side (Right) */}
             </div>
           </div>
 
-          {/* Collapsible search drawer — md to xl */}
-          <AnimatePresence>
-            {desktopSearchOpen && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.2 }}
-                className="hidden md:block xl:hidden overflow-hidden border-t border-slate-100/80 dark:border-slate-800/80"
-              >
-                <form onSubmit={handleSearch} className="relative py-2.5 group">
-                  <div className="absolute inset-y-0 right-0 pr-4 flex items-center pointer-events-none">
-                    <Search className="h-5 w-5 text-gray-400 dark:text-slate-500 group-focus-within:text-gold-500 transition-colors" />
-                  </div>
-                  <input
-                    ref={desktopSearchInputRef}
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className={searchInputClass}
-                    placeholder="ابحث عن المنتجات..."
-                  />
-                </form>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {/* Expandable desktop search drawer */}
+          {!isProductsPage && (
+          <div
+            className={`hidden md:block overflow-hidden transition-all duration-200 ease-out ${
+              desktopSearchOpen ? 'max-h-24 opacity-100' : 'max-h-0 opacity-0'
+            }`}
+          >
+            <div className="pb-3 pt-1">
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 shadow-sm">
+                {renderDesktopSearchForm('', true)}
+              </div>
+            </div>
+          </div>
+          )}
 
           {/* قائمة الجوال / Mobile Menu */}
           {isMobileMenuOpen && (
-            <div className="md:hidden py-4 border-t border-gray-100 dark:border-slate-800 space-y-3 max-h-[calc(100vh-4rem)] overflow-y-auto pb-24">
+            <div className={`md:hidden py-4 border-t space-y-3 max-h-[calc(100vh-4rem)] overflow-y-auto pb-24 ${
+              showShopChrome
+                ? 'border-gold-500/20 bg-white dark:bg-stone-900'
+                : 'border-gray-100 dark:border-slate-800'
+            }`}>
 
               <div className="flex flex-col gap-1 px-2 pb-4">
                 
                 {/* 1. الرئيسية */}
-                <Link to="/" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">
-                  <Home className="w-5 h-5 text-gold-500" /> الرئيسية
+                <Link to="/" onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
+                  <Home className="w-5 h-5 text-gold-500" /> {t('nav.home')}
                 </Link>
 
-                <Link to="/categories" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">
-                  <LayoutGrid className="w-5 h-5 text-gold-500" /> الفئات
+                <Link to="/categories" onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
+                  <LayoutGrid className="w-5 h-5 text-gold-500" /> {t('nav.categories')}
+                </Link>
+
+                <Link to="/scents" onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
+                  <Sparkles className="w-5 h-5 text-amber-500" /> {t('nav.scents')}
                 </Link>
                 
                 {/* 2. جميع المنتجات */}
-                <Link to="/products" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">
-                  <ShoppingBag className="w-5 h-5 text-gold-500" /> جميع المنتجات
+                <Link to="/products" onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
+                  <ShoppingBag className="w-5 h-5 text-gold-500" /> {t('nav.products')}
                 </Link>
-                
-                {/* 3. العروض والخصومات */}
-                <Link to="/products?promoted=true" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">
-                  <BadgePercent className="w-5 h-5 text-rose-500" /> العروض والخصومات
-                </Link>
-                
-                {/* 4. المنتجات الجديدة */}
-                <Link to="/products?sort=newest" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">
-                  <Sparkles className="w-5 h-5 text-amber-500" /> المنتجات الجديدة
-                </Link>
-                
-                <div className="h-px bg-gray-100 dark:bg-slate-800 my-1 mx-2"></div>
 
-                {/* 5. طلباتي */}
-                <Link to={isAuthenticated ? "/my-orders" : "/auth"} onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">
-                  <Package className="w-5 h-5 text-slate-400" /> طلباتي
-                </Link>
-                
-                {/* 6. المفضلة */}
-                <Link to="/favorites" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">
-                  <Heart className="w-5 h-5 text-slate-400" /> المفضلة
+                {/* المفضلة — discovery section */}
+                <Link to="/favorites" onClick={() => setIsMobileMenuOpen(false)} className={`${mobileNavLinkClass} min-h-[44px]`}>
+                  <Heart className="w-5 h-5 text-rose-400" /> {t('nav.favorites')}
                   {favoritesCount > 0 && (
                     <span className="mr-auto text-xs font-bold text-rose-500 bg-rose-50 dark:bg-rose-500/10 px-2 py-0.5 rounded-full">
                       {favoritesCount}
                     </span>
                   )}
                 </Link>
+                
+                {/* 3. العروض والخصومات */}
+                <Link to="/products?promoted=true" onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
+                  <BadgePercent className="w-5 h-5 text-rose-500" /> {t('nav.offers')}
+                </Link>
 
-                <div className="h-px bg-gray-100 dark:bg-slate-800 my-1 mx-2"></div>
+                <Link to="/products?trending=true" onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
+                  <TrendingUp className="w-5 h-5 text-gold-600" /> {t('nav.trending')}
+                </Link>
+                
+                {/* 4. المنتجات الجديدة */}
+                <Link to="/products?sort=newest" onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
+                  <Sparkles className="w-5 h-5 text-amber-500" /> {t('nav.newArrivals', 'المنتجات الجديدة')}
+                </Link>
+                
+                <div className={mobileMenuDividerClass} />
+
+                {/* 5. طلباتي */}
+                <Link to={isAuthenticated ? "/my-orders" : "/auth"} onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
+                  <Package className="w-5 h-5 text-slate-400" /> {t('nav.orders')}
+                </Link>
+
+                <div className={mobileMenuDividerClass} />
 
                 {/* 7. من نحن */}
-                <Link to="/about" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">
-                  <Info className="w-5 h-5 text-slate-400" /> من نحن
+                <Link to="/about" onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
+                  <Info className="w-5 h-5 text-slate-400" /> {t('nav.about', 'من نحن')}
                 </Link>
                 
                 {/* 8. تواصل معنا */}
-                <Link to="/contact" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">
-                  <Phone className="w-5 h-5 text-slate-400" /> تواصل معنا
+                <Link to="/contact" onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
+                  <Phone className="w-5 h-5 text-slate-400" /> {t('nav.contact', 'تواصل معنا')}
                 </Link>
                 
                 {/* 9. فروعنا / موقعنا */}
-                <Link to="/branches" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">
-                  <MapPin className="w-5 h-5 text-slate-400" /> فروعنا / موقعنا
+                <Link to="/branches" onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
+                  <MapPin className="w-5 h-5 text-slate-400" /> {t('nav.branches', 'فروعنا / موقعنا')}
                 </Link>
                 
-                <div className="h-px bg-gray-100 dark:bg-slate-800 my-1 mx-2"></div>
+                <div className={mobileMenuDividerClass} />
+
+                {/* Language */}
+                <div className="px-4 py-2" role="group" aria-label={t('settings.language')}>
+                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-2">{t('settings.language')}</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {['ar', 'en'].map((code) => (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => {
+                          changeLanguage(code, { syncBackend: isAuthenticated });
+                          setIsMobileMenuOpen(false);
+                        }}
+                        className={`py-2.5 rounded-xl text-xs font-bold border transition-all ${
+                          language === code
+                            ? 'border-gold-500 bg-gold-50 dark:bg-gold-900/30 text-gold-700 dark:text-gold-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
+                        }`}
+                        aria-pressed={language === code}
+                      >
+                        {code === 'ar' ? t('settings.languageArabic') : t('settings.languageEnglish')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className={mobileMenuDividerClass} />
 
                 {/* 10. الإعدادات */}
-                <Link to={isAuthenticated ? "/profile" : "/auth"} onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">
-                  <Settings className="w-5 h-5 text-slate-400" /> الإعدادات
+                <Link to={isAuthenticated ? "/profile" : "/auth"} onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
+                  <Settings className="w-5 h-5 text-slate-400" /> {t('nav.settings')}
                 </Link>
 
                 {/* Admin Dashboard */}
                 {isAdmin && (
                   <>
-                    <div className="h-px bg-gray-100 dark:bg-slate-800 my-1 mx-2"></div>
+                    <div className={mobileMenuDividerClass} />
                     <Link to="/admin" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 text-sm font-bold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/20 hover:bg-purple-100 dark:hover:bg-purple-900/30 rounded-xl transition-colors">
                       <Crown className="w-5 h-5" /> لوحة المسؤول
                     </Link>
@@ -567,19 +506,21 @@ const Layout = React.memo(({ children }) => {
           )}
 
           {/* Desktop main navigation */}
-          <nav className="hidden md:flex items-center justify-center gap-1 pb-2.5 border-t border-slate-100/80 dark:border-slate-800/80 pt-2" aria-label="التنقل الرئيسي">
+          <nav className="hidden md:flex items-center justify-center gap-1.5 pb-3 border-t border-slate-100/80 dark:border-slate-800/80 pt-2.5" aria-label="التنقل الرئيسي">
             {desktopNavLinks.map(({ to, label }) => {
               const isActive = to === '/'
-                ? pathname === '/'
-                : to.includes('?')
-                  ? pathname === to.split('?')[0]
-                  : pathname.startsWith(to);
+                ? pathname === '/' && !search
+                : to.includes('promoted=true')
+                  ? pathname === '/products' && search.includes('promoted=true')
+                  : to.includes('trending=true')
+                    ? pathname === '/products' && search.includes('trending=true')
+                    : pathname.startsWith(to);
 
               return (
                 <Link
                   key={to}
                   to={to}
-                  className={`px-4 py-1.5 text-sm font-semibold rounded-lg transition-colors ${
+                  className={`px-4 py-2 text-sm font-semibold leading-normal rounded-lg transition-colors ${
                     isActive
                       ? 'text-gold-700 dark:text-gold-400 bg-gold-50 dark:bg-gold-900/30'
                       : 'text-slate-600 dark:text-slate-400 hover:text-gold-600 dark:hover:text-gold-400 hover:bg-slate-50 dark:hover:bg-slate-800/50'
@@ -593,33 +534,41 @@ const Layout = React.memo(({ children }) => {
         </div>
       </header>
 
-      {/* شريط البحث الجوال الثابت / Mobile Persistent Search Bar */}
-      <div className="md:hidden sticky top-14 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-100 dark:border-slate-800 px-4 py-2">
-        <form onSubmit={handleSearch} className="relative w-full">
-          <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
-            <Search className="h-4 w-4 text-gray-400 dark:text-slate-500" />
-          </div>
-          <input
-            type="text"
-            inputMode="search"
-            enterKeyHint="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="block w-full pr-10 pl-4 py-2 border border-gray-200 dark:border-slate-700 rounded-full bg-gray-50/80 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-gray-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-gold-500/40 focus:border-gold-400 transition-all shadow-sm text-base text-right"
-            placeholder="ابحث عن المنتجات..."
-          />
-        </form>
+      {showShopChrome && <HomeCategoryTabs />}
       </div>
 
-      {/* المحتوى الرئيسي / Main Content */}
-      <main className="flex-grow w-full pb-20 md:pb-0">{children}</main>
+      {/* لوحة بحث الجوال — تظهر عند النقر على أيقونة البحث */}
+      {!isProductsPage && mobileSearchOpen && (
+        <>
+          <button
+            type="button"
+            className={`md:hidden fixed inset-0 ${mobileSearchTopClass} z-[55] bg-black/25`}
+            onClick={() => setMobileSearchOpen(false)}
+            aria-label="إغلاق البحث"
+          />
+          <div className={`md:hidden fixed inset-x-0 ${mobileSearchTopClass} z-[60] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 py-3 shadow-md`} dir={dir}>
+            {renderDesktopSearchForm('', true)}
+          </div>
+        </>
+      )}
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+      {/* المحتوى الرئيسي / Main Content */}
+      {/* When the footer is hidden on mobile, <main> is the last block, so it carries the bottom inset. */}
+      <main
+        className={`w-full ${showFooterOnMobile ? 'pb-16' : 'pb-4'} md:pb-0 ${showFooterOnMobile ? '' : mobileBottomInsetClass} ${homeMarketplace ? '' : 'flex-grow'}`}
+      >
+        {children}
+      </main>
+
+      <div className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full ${showFooterOnMobile ? '' : 'hidden md:block'} ${homeMarketplace ? 'mt-2' : ''}`}>
         <BannerRenderer placement="footer" />
       </div>
 
       {/* الفوتر / Footer */}
-      <Footer storeInfo={storeInfo} />
+      {/* Footer wrapper owns the bottom inset (tab bar + sticky bar) so the copyright row stays visible. */}
+      <div className={showFooterOnMobile ? `bg-black ${mobileBottomInsetClass}` : 'hidden md:block'}>
+        <Footer />
+      </div>
 
       {/* شريط التنقل السفلي للجوال / Mobile Bottom Nav */}
       <MobileBottomNav />

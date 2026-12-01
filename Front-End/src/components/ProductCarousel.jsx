@@ -1,5 +1,5 @@
 /**
- * ProductCarousel — شريط منتجات أفقي قابل للتمرير
+ * ProductCarousel — شريط منتجات أفقي (نمط Shein)
  */
 
 import React from 'react';
@@ -7,26 +7,36 @@ import { Link } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { ProductCard } from './HighConversionGrid/ProductCard';
 
+const CARD_CLASS = 'flex-shrink-0 w-[calc(44vw)] min-w-[140px] max-w-[168px] sm:w-[152px] md:w-[164px] snap-start';
+
 const ProductCarousel = ({
   title,
   subtitle,
   viewAllHref,
   products,
   isLoading = false,
-  loadingCount = 6,
+  loadingCount = 8,
   onQuickAdd,
   onClick,
   onFavorite,
+  variant = 'default',
 }) => {
+  const isFlash = variant === 'flash';
+
   return (
-    <section className="mb-5 sm:mb-6">
-      <div className="flex items-center justify-between mb-3">
-        <div>
-          <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white tracking-tight">
+    <section className="mb-3 sm:mb-4">
+      <div className={`flex items-center justify-between mb-2 px-0.5 ${isFlash ? 'pb-1.5' : ''}`}>
+        <div className="min-w-0">
+          <h2 className={`font-extrabold tracking-tight truncate ${
+            isFlash
+              ? 'text-sm sm:text-base text-site-sale dark:text-site-sale-dark uppercase'
+              : 'text-sm sm:text-base text-stone-900 dark:text-white'
+          }`}
+          >
             {title}
           </h2>
           {subtitle && (
-            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-[10px] sm:text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 line-clamp-1">
               {subtitle}
             </p>
           )}
@@ -34,26 +44,26 @@ const ProductCarousel = ({
         {viewAllHref && (
           <Link
             to={viewAllHref}
-            className="inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-gold-600 dark:text-gold-400 hover:text-gold-700 dark:hover:text-gold-300 transition-colors flex-shrink-0"
+            className="inline-flex items-center justify-center gap-0.5 min-h-[44px] min-w-[44px] px-1 text-[11px] sm:text-xs font-bold text-stone-600 dark:text-stone-300 hover:text-site-sale dark:hover:text-site-sale-dark transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/40 rounded-lg flex-shrink-0"
           >
             عرض الكل
-            <ChevronLeft className="w-3.5 h-3.5" />
+            <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
           </Link>
         )}
       </div>
 
       <div
-        className="flex gap-2.5 sm:gap-3 overflow-x-auto scrollbar-hide pb-1 -mx-1 px-1 snap-x snap-mandatory"
+        className="flex gap-1.5 sm:gap-2 overflow-x-auto scrollbar-hide pb-0.5 snap-x snap-mandatory -mx-0.5 px-0.5"
         style={{ WebkitOverflowScrolling: 'touch' }}
       >
         {isLoading
           ? Array.from({ length: loadingCount }).map((_, i) => (
-              <div key={`carousel-skel-${i}`} className="flex-shrink-0 w-[140px] sm:w-[160px] snap-start">
+              <div key={`carousel-skel-${i}`} className={CARD_CLASS}>
                 <ProductCard isLoading compact />
               </div>
             ))
           : products.map((product) => (
-              <div key={product.id} className="flex-shrink-0 w-[140px] sm:w-[160px] md:w-[170px] snap-start">
+              <div key={product.id} className={CARD_CLASS}>
                 <ProductCard
                   product={product}
                   compact
@@ -66,7 +76,7 @@ const ProductCarousel = ({
       </div>
 
       {!isLoading && products.length === 0 && (
-        <p className="text-center text-sm text-slate-400 dark:text-slate-500 py-6">
+        <p className="text-center text-sm text-stone-400 dark:text-stone-500 py-6">
           لا توجد منتجات في هذا القسم حالياً
         </p>
       )}

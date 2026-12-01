@@ -1,5 +1,6 @@
 import React from 'react';
 import { ProductCard, Product } from './ProductCard';
+import { LISTING_PRODUCT_GRID_CLASS, VERTICAL_PRODUCT_GRID_CLASS } from './productGridClasses';
 
 interface ProductGridProps {
   products: Product[];
@@ -12,7 +13,9 @@ interface ProductGridProps {
   title?: string;
   className?: string;
   compact?: boolean;
-  variant?: 'default' | 'listing';
+  variant?: 'vertical' | 'listing';
+  /** Number of leading cards that load eagerly (above the fold). */
+  priorityCount?: number;
 }
 
 export const ProductGrid: React.FC<ProductGridProps> = ({
@@ -26,16 +29,15 @@ export const ProductGrid: React.FC<ProductGridProps> = ({
   title,
   className = '',
   compact = true,
-  variant = 'default',
+  variant = 'vertical',
+  priorityCount = 4,
 }) => {
-  const gridClass = variant === 'listing'
-    ? 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-2 sm:gap-2.5'
-    : 'grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-2.5 md:gap-3';
+  const gridClass = variant === 'listing' ? LISTING_PRODUCT_GRID_CLASS : VERTICAL_PRODUCT_GRID_CLASS;
 
   return (
     <div className={`w-full ${className}`}>
       {title && (
-        <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white mb-3">
+        <h2 className="text-sm sm:text-base font-extrabold text-stone-900 dark:text-white mb-2 px-0.5">
           {title}
         </h2>
       )}
@@ -47,18 +49,19 @@ export const ProductGrid: React.FC<ProductGridProps> = ({
           ))
         ) : (
           <>
-            {products.map((product) => (
+            {products.map((product, index) => (
               <ProductCard
                 key={product.id}
                 product={product}
                 compact={compact}
+                priority={index < priorityCount}
                 onQuickAdd={onQuickAdd}
                 onClick={onClick}
                 onFavorite={onFavorite}
               />
             ))}
             {isLoadingMore &&
-              Array.from({ length: 5 }).map((_, index) => (
+              Array.from({ length: 6 }).map((_, index) => (
                 <ProductCard key={`skeleton-more-${index}`} isLoading compact={compact} />
               ))}
           </>

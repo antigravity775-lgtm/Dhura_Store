@@ -1,32 +1,27 @@
-﻿import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import Layout from '../components/Layout';
 import SEO from '../components/SEO';
-import * as api from '../services/api';
+import { useSiteConfig } from '../context/SiteConfigContext';
 import { Phone, MessageCircle, Instagram, Mail } from 'lucide-react';
 
 const ContactPage = () => {
-  const [storeInfo, setStoreInfo] = useState(null);
+  const { config } = useSiteConfig();
+  const contact = config.contact || {};
+  const social = config.social || {};
+  const siteName = config.brand?.siteShortName || 'المتجر';
 
-  useEffect(() => {
-    let mounted = true;
-    api.getStoreInfo()
-      .then((info) => { if (mounted) setStoreInfo(info); })
-      .catch(() => { if (mounted) setStoreInfo(null); });
-    return () => { mounted = false; };
-  }, []);
-
-  const phone = useMemo(() => (storeInfo?.contactPhone || '').trim(), [storeInfo]);
+  const phone = useMemo(() => (contact.phone || '').trim(), [contact.phone]);
   const phoneDigits = useMemo(() => phone.replace(/[^\d]/g, ''), [phone]);
   const phoneE164 = useMemo(() => (phoneDigits ? (phoneDigits.startsWith('967') ? phoneDigits : `967${phoneDigits}`) : ''), [phoneDigits]);
 
-  const whatsappUrl = storeInfo?.whatsappUrl || (phoneE164 ? `https://wa.me/${phoneE164}` : '');
-  const instagramUrl = storeInfo?.instagramUrl || '';
+  const whatsappUrl = contact.whatsapp || (phoneE164 ? `https://wa.me/${phoneE164}` : '');
+  const instagramUrl = social.instagram || '';
 
   return (
     <Layout>
       <SEO
-        title="اتصل بنا — متجر طيب للعطور"
-        description="تواصل مع متجر طيب عبر الواتساب أو الهاتف أو الانستغرام. نحن هنا للإجابة على جميع استفساراتك."
+        title="اتصل بنا"
+        description={`تواصل مع ${siteName} عبر الواتساب أو الهاتف أو الانستغرام.`}
       />
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
         <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight mb-4">
@@ -71,24 +66,26 @@ const ContactPage = () => {
               </a>
             )}
 
-            <a
-              href={instagramUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center gap-3 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 hover:border-pink-300 dark:hover:border-pink-500/60 hover:bg-pink-50/60 dark:hover:bg-pink-500/10 transition-colors"
-            >
-              <div className="w-10 h-10 rounded-xl bg-pink-100 dark:bg-pink-900/30 flex items-center justify-center">
-                <Instagram className="w-5 h-5 text-pink-600 dark:text-pink-400" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm font-extrabold text-slate-900 dark:text-white">انستغرام</div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 truncate">تابعنا على انستغرام</div>
-              </div>
-            </a>
-
-            {storeInfo?.contactEmail && (
+            {instagramUrl && (
               <a
-                href={`mailto:${storeInfo.contactEmail}`}
+                href={instagramUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-3 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 hover:border-pink-300 dark:hover:border-pink-500/60 hover:bg-pink-50/60 dark:hover:bg-pink-500/10 transition-colors"
+              >
+                <div className="w-10 h-10 rounded-xl bg-pink-100 dark:bg-pink-900/30 flex items-center justify-center">
+                  <Instagram className="w-5 h-5 text-pink-600 dark:text-pink-400" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-extrabold text-slate-900 dark:text-white">انستغرام</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate">تابعنا على انستغرام</div>
+                </div>
+              </a>
+            )}
+
+            {contact.email && (
+              <a
+                href={`mailto:${contact.email}`}
                 className="flex items-center gap-3 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 hover:border-gold-300 dark:hover:border-gold-500/60 hover:bg-gold-50/60 dark:hover:bg-gold-500/10 transition-colors"
               >
                 <div className="w-10 h-10 rounded-xl bg-gold-100 dark:bg-gold-900/30 flex items-center justify-center">
@@ -96,7 +93,7 @@ const ContactPage = () => {
                 </div>
                 <div className="min-w-0">
                   <div className="text-sm font-extrabold text-slate-900 dark:text-white">راسلنا</div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{storeInfo.contactEmail}</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{contact.email}</div>
                 </div>
               </a>
             )}
@@ -108,4 +105,3 @@ const ContactPage = () => {
 };
 
 export default ContactPage;
-

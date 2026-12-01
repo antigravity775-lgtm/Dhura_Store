@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 
 const FavoritesContext = createContext(null);
 
@@ -62,8 +62,20 @@ export const FavoritesProvider = ({ children }) => {
 
   const favoritesCount = favorites.length;
 
+  const value = useMemo(
+    () => ({
+      favorites,
+      addFavorite,
+      removeFavorite,
+      isFavorite,
+      toggleFavorite,
+      favoritesCount,
+    }),
+    [favorites, addFavorite, removeFavorite, isFavorite, toggleFavorite, favoritesCount],
+  );
+
   return (
-    <FavoritesContext.Provider value={{ favorites, addFavorite, removeFavorite, isFavorite, toggleFavorite, favoritesCount }}>
+    <FavoritesContext.Provider value={value}>
       {children}
     </FavoritesContext.Provider>
   );

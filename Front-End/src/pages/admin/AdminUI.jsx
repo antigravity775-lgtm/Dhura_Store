@@ -2,11 +2,18 @@ import React from 'react';
 import { Loader2, Search } from 'lucide-react';
 import { motion } from 'framer-motion';
 
-export const adminInputClass =
-  'w-full px-4 py-2.5 border border-slate-200/80 dark:border-slate-700/80 rounded-xl text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-gold-500/40 focus:border-gold-400 transition-all';
+import {
+  themeInputClass,
+  themeCardClass,
+  themeText,
+  themeMuted,
+  themeBorderSubtle,
+  themeSurfaceGlass,
+} from '../../config/themeTokens';
 
-export const adminSelectClass =
-  'w-full px-4 py-2.5 border border-slate-200/80 dark:border-slate-700/80 rounded-xl text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-gold-500/40 focus:border-gold-400 cursor-pointer transition-all';
+export const adminInputClass = themeInputClass;
+
+export const adminSelectClass = themeInputClass;
 
 export function parseAttrOptions(options) {
   if (!options) return [];
@@ -133,7 +140,7 @@ export function BooleanPicker({ value, onChange, required = false, size = 'md', 
 
 export function AdminToolbar({ title, subtitle, icon: Icon, children, actions }) {
   return (
-    <div className="rounded-2xl border border-slate-200/80 dark:border-slate-700/80 bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm p-4 sm:p-5 mb-5 shadow-sm">
+    <div className={`rounded-2xl ${themeBorderSubtle} ${themeSurfaceGlass} p-4 sm:p-5 mb-5 shadow-sm`}>
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
           {Icon && (
@@ -142,8 +149,8 @@ export function AdminToolbar({ title, subtitle, icon: Icon, children, actions })
             </div>
           )}
           <div>
-            {title && <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">{title}</h2>}
-            {subtitle && <p className="text-xs sm:text-sm text-slate-500 mt-0.5">{subtitle}</p>}
+            {title && <h2 className={`text-lg sm:text-xl font-black ${themeText}`}>{title}</h2>}
+            {subtitle && <p className={`text-xs sm:text-sm ${themeMuted} mt-0.5`}>{subtitle}</p>}
           </div>
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -191,7 +198,7 @@ export function AdminFilterChips({ items, value, onChange }) {
 
 export function AdminCard({ children, className = '', padding = true }) {
   return (
-    <div className={`rounded-2xl border border-slate-200/80 dark:border-slate-700/80 bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm shadow-sm ${padding ? 'p-4 sm:p-5' : ''} ${className}`}>
+    <div className={`${themeCardClass} ${padding ? 'p-4 sm:p-5' : ''} ${className}`}>
       {children}
     </div>
   );
@@ -208,12 +215,107 @@ export function AdminEmptyState({ icon: Icon, title, description, action }) {
   );
 }
 
+function ShimmerBlock({ className = '' }) {
+  return <div className={`skeleton-shimmer rounded-xl ${className}`} aria-hidden />;
+}
+
+export function AdminDashboardSkeleton() {
+  return (
+    <div className="space-y-6 lg:space-y-8">
+      <ShimmerBlock className="h-36 sm:h-40 rounded-3xl" />
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
+        {[...Array(6)].map((_, i) => (
+          <ShimmerBlock key={i} className="h-24 sm:h-28 rounded-2xl" />
+        ))}
+      </div>
+      <div>
+        <ShimmerBlock className="h-4 w-32 mb-3 rounded-lg" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          {[...Array(4)].map((_, i) => (
+            <ShimmerBlock key={i} className="h-16 rounded-2xl" />
+          ))}
+        </div>
+      </div>
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 lg:gap-6">
+        <ShimmerBlock className="xl:col-span-2 h-72 sm:h-80 rounded-3xl" />
+        <ShimmerBlock className="h-72 sm:h-80 rounded-3xl" />
+      </div>
+    </div>
+  );
+}
+
+export function AdminShellSkeleton() {
+  return (
+    <div className="min-h-screen bg-[#f8f6f1] dark:bg-slate-950 font-sans" dir="rtl">
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,_rgba(218,165,32,0.06),_transparent_50%)] pointer-events-none" />
+      <div className="relative flex min-h-screen">
+        <aside className="hidden lg:flex w-72 flex-shrink-0 flex-col border-l border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl h-screen p-5 gap-6">
+          <div className="flex items-center gap-3">
+            <ShimmerBlock className="w-11 h-11 rounded-2xl flex-shrink-0" />
+            <div className="flex-1 space-y-2">
+              <ShimmerBlock className="h-4 w-24" />
+              <ShimmerBlock className="h-3 w-32" />
+            </div>
+          </div>
+          <div className="space-y-5 flex-1">
+            {[...Array(4)].map((_, g) => (
+              <div key={g} className="space-y-2">
+                <ShimmerBlock className="h-2.5 w-16 mx-2" />
+                {[...Array(2)].map((_, i) => (
+                  <ShimmerBlock key={i} className="h-10 w-full rounded-xl" />
+                ))}
+              </div>
+            ))}
+          </div>
+          <ShimmerBlock className="h-11 w-full rounded-xl" />
+        </aside>
+        <div className="flex-1 flex flex-col min-w-0 p-4 sm:p-6 lg:p-8">
+          <div className="lg:hidden mb-5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <ShimmerBlock className="w-9 h-9 rounded-xl" />
+              <ShimmerBlock className="h-4 w-28" />
+            </div>
+          </div>
+          <div className="hidden lg:flex items-center justify-between mb-8">
+            <div className="space-y-2">
+              <ShimmerBlock className="h-7 w-48 rounded-lg" />
+              <ShimmerBlock className="h-4 w-64" />
+            </div>
+          </div>
+          <AdminDashboardSkeleton />
+          <p className="text-center text-xs text-slate-400 dark:text-slate-500 mt-8 flex items-center justify-center gap-2">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-gold-500" />
+            جاري تحضير لوحة التحكم...
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function AdminTabFallback() {
+  return (
+    <div className="rounded-3xl border border-slate-200/80 dark:border-slate-700/80 bg-white/60 dark:bg-slate-900/40 p-6 sm:p-8">
+      <AdminDashboardSkeleton />
+    </div>
+  );
+}
+
 export function AdminLoading({ label = 'جاري التحميل...' }) {
   return (
-    <div className="flex flex-col items-center justify-center py-20 gap-3">
-      <Loader2 className="w-8 h-8 text-gold-500 animate-spin" />
-      <p className="text-sm text-slate-500">{label}</p>
-    </div>
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      className="flex flex-col items-center justify-center py-16 sm:py-20 gap-4"
+    >
+      <div className="relative">
+        <div className="absolute inset-0 rounded-2xl bg-gold-500/20 blur-xl animate-pulse" />
+        <div className="relative w-14 h-14 rounded-2xl bg-gradient-to-br from-gold-400 to-amber-600 flex items-center justify-center shadow-lg shadow-gold-600/25">
+          <Loader2 className="w-7 h-7 text-white animate-spin" />
+        </div>
+      </div>
+      <p className="text-sm font-medium text-slate-600 dark:text-slate-400">{label}</p>
+    </motion.div>
   );
 }
 

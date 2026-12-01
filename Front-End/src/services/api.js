@@ -147,6 +147,83 @@ async function request(url, options = {}) {
   return JSON.parse(text);
 }
 
+async function parseFetchError(res) {
+  let message = `خطأ ${res.status}`;
+  try {
+    const text = await res.text();
+    if (text) {
+      try {
+        const body = JSON.parse(text);
+        if (body.errors) {
+          const firstErr = Object.values(body.errors).flat()[0];
+          message = firstErr || body.title || message;
+        } else {
+          message = body.error || body.message || body.title || body.detail || text;
+        }
+      } catch {
+        message = text;
+      }
+    }
+  } catch { /* empty */ }
+  const errObj = new Error(message);
+  errObj.status = res.status;
+  throw errObj;
+}
+
+/** Multipart upload with cookie auth, dev proxy fallback, and 401 refresh retry. */
+async function uploadFormData(path, file, fieldName = 'file', retry = false) {
+  const buildBody = () => {
+    const formData = new FormData();
+    formData.append(fieldName, file, file.name || 'upload');
+    return formData;
+  };
+
+  const options = {
+    method: 'POST',
+    body: buildBody(),
+    credentials: 'include',
+    _retry: retry,
+  };
+
+  const primaryUrl = `${BASE_URL}${path}`;
+  let res;
+
+  try {
+    res = await fetch(primaryUrl, options);
+  } catch (err) {
+    if (import.meta.env.DEV && BASE_URL !== '/api') {
+      res = await fetch(`/api${path}`, { ...options, body: buildBody() });
+    } else {
+      throw err;
+    }
+  }
+
+  if (!res.ok) {
+    const shouldAttemptRefresh =
+      res.status === 401 &&
+      !retry &&
+      !path.startsWith('/account/refresh') &&
+      !path.startsWith('/account/login') &&
+      !path.startsWith('/account/register') &&
+      !path.startsWith('/account/logout');
+
+    if (shouldAttemptRefresh) {
+      try {
+        await attemptTokenRefresh();
+        return uploadFormData(path, file, fieldName, true);
+      } catch {
+        // Fall through to error parsing below.
+      }
+    }
+
+    await parseFetchError(res);
+  }
+
+  const text = await res.text();
+  if (!text) return {};
+  return JSON.parse(text);
+}
+
 // ─── Account ───
 export async function login(phoneNumber, password) {
   return request('/account/login', {
@@ -170,18 +247,17 @@ export async function refreshToken() {
   });
 }
 
-export async function register({ fullName, phoneNumber, password, city, address, locationUrl, role = 3 }) {
+export async function register({ fullName, phoneNumber, password, city, address, locationUrl }) {
   return request('/account/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      fullName,
-      phoneNumber,
+      fullName: fullName?.trim(),
+      phoneNumber: phoneNumber?.trim(),
       password,
-      city,
-      address: address?.trim() || null,
+      city: city?.trim(),
+      address: address?.trim(),
       locationUrl: locationUrl?.trim() || null,
-      role,
     }),
   });
 }
@@ -206,19 +282,59 @@ export async function changePassword(currentPassword, newPassword) {
   });
 }
 
+export async function deleteAccount(password) {
+  return request('/account', {
+    method: 'DELETE',
+    headers: jsonHeaders(),
+    body: JSON.stringify({ password }),
+  });
+}
+
 // ─── Products ───
-export async function getProducts({ city, maxPriceUsd, condition, specialOffers, search, categoryName, pageNumber = 1, pageSize = 20 } = {}) {
+export async function getProducts({ city, maxPriceUsd, condition, specialOffers, trending, search, categoryName, pageNumber = 1, pageSize = 20 } = {}) {
   const params = new URLSearchParams();
   if (city) params.set('city', city);
   if (maxPriceUsd) params.set('maxPriceUsd', maxPriceUsd);
   if (condition !== undefined && condition !== null) params.set('condition', condition);
   if (specialOffers) params.set('specialOffers', 'true');
+  if (trending) params.set('trending', 'true');
   if (search) params.set('search', search);
   if (categoryName) params.set('categoryName', categoryName);
   params.set('pageNumber', pageNumber);
   params.set('pageSize', pageSize);
   const data = await request(`/products?${params.toString()}`, { headers: jsonHeaders() });
   return normalizeProductsListResponse(data).filter((product) => !product?.isHidden);
+}
+
+/**
+ * Home page bundle: special offers + trending + a catalog pool in a single request.
+ * Falls back to three parallel requests if the backend has not been updated yet.
+ */
+export async function getHomeProducts({ sectionSize = 8, catalogSize = 32 } = {}) {
+  const visible = (list) => normalizeProductsListResponse(list).filter((product) => !product?.isHidden);
+  try {
+    const data = await request(
+      `/products/home-feed?sectionSize=${sectionSize}&catalogSize=${catalogSize}`,
+      { headers: jsonHeaders() },
+    );
+    if (data && Array.isArray(data.catalog)) {
+      return {
+        offers: visible(data.offers),
+        trending: visible(data.trending),
+        catalog: visible(data.catalog),
+      };
+    }
+  } catch (err) {
+    // Only fall back when the endpoint doesn't exist yet (old backend). On 503 / network errors
+    // retrying three more requests would just hammer a database that is already struggling.
+    if (err?.status !== 404) throw err;
+  }
+  const [offers, trending, catalog] = await Promise.all([
+    getProducts({ specialOffers: true, pageSize: sectionSize }),
+    getProducts({ trending: true, pageSize: sectionSize }),
+    getProducts({ pageSize: catalogSize }),
+  ]);
+  return { offers, trending, catalog };
 }
 
 export async function getProductById(id) {
@@ -544,6 +660,35 @@ export async function updateAdminOrderStatus(orderId, status) {
   });
 }
 
+export async function resendAdminOrderNotification(orderId) {
+  return request(`/admin/orders/${orderId}/notify`, {
+    method: 'POST',
+    headers: jsonHeaders(),
+  });
+}
+
+export async function getAdminNotifications({ page = 1, pageSize = 30, channel, type } = {}) {
+  const params = new URLSearchParams();
+  params.set('page', String(page));
+  params.set('pageSize', String(pageSize));
+  if (channel) params.set('channel', channel);
+  if (type) params.set('type', type);
+  return request(`/admin/notifications?${params}`, { headers: jsonHeaders() });
+}
+
+export async function getAdminNotificationCampaigns({ page = 1, pageSize = 20 } = {}) {
+  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  return request(`/admin/notifications/campaigns?${params}`, { headers: jsonHeaders() });
+}
+
+export async function sendAdminBroadcast({ title, body, channel = 'marketing', audience = 'all_customers', data } = {}) {
+  return request('/admin/notifications/broadcast', {
+    method: 'POST',
+    headers: jsonHeaders(),
+    body: JSON.stringify({ title, body, channel, audience, data }),
+  });
+}
+
 export async function createCategory(data) {
   return request('/categories', {
     method: 'POST',
@@ -605,6 +750,51 @@ export async function deleteBrand(id) {
   return request(`/brands/${id}`, { method: 'DELETE', headers: jsonHeaders() });
 }
 
+// ─── Scents ───
+export async function getScents({ limit, includeInactive } = {}) {
+  const params = new URLSearchParams();
+  if (limit) params.set('limit', String(limit));
+  if (includeInactive) params.set('includeInactive', 'true');
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  return request(`/scents${qs}`, { headers: jsonHeaders() });
+}
+
+export async function getScentById(id) {
+  return request(`/scents/${id}`, { headers: jsonHeaders() });
+}
+
+export async function getScentBySlug(slug) {
+  return request(`/scents/slug/${encodeURIComponent(slug)}`, { headers: jsonHeaders() });
+}
+
+export async function getProductsByScent(scentId) {
+  return request(`/scents/${scentId}/products`, { headers: jsonHeaders() });
+}
+
+export async function uploadScentImage(file) {
+  const data = await uploadFormData('/scents/upload-image', file);
+  if (!data?.url) {
+    throw new Error('لم يُرجع الخادم رابط الصورة');
+  }
+  return data.url;
+}
+
+export async function createScent(data) {
+  return request('/scents', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(data) });
+}
+
+export async function updateScent(id, data) {
+  return request(`/scents/${id}`, { method: 'PUT', headers: jsonHeaders(), body: JSON.stringify(data) });
+}
+
+export async function toggleScentActive(id) {
+  return request(`/scents/${id}/toggle-active`, { method: 'PATCH', headers: jsonHeaders() });
+}
+
+export async function deleteScent(id) {
+  return request(`/scents/${id}`, { method: 'DELETE', headers: jsonHeaders() });
+}
+
 export async function getExchangeRates() {
   return request('/SystemSettings/exchange-rates', { headers: jsonHeaders() });
 }
@@ -619,6 +809,38 @@ export async function updateExchangeRates(data) {
 
 export async function getStoreInfo() {
   return request('/SystemSettings/store-info', { headers: jsonHeaders() });
+}
+
+/** Public runtime site configuration */
+export async function getSiteConfig() {
+  return request('/config', { headers: jsonHeaders() });
+}
+
+export async function getAdminConfig() {
+  return request('/admin/config', { headers: jsonHeaders() });
+}
+
+export async function updateSiteConfig(data) {
+  const result = await request('/admin/config', {
+    method: 'PUT',
+    headers: jsonHeaders(),
+    body: JSON.stringify(data),
+  });
+  return result;
+}
+
+export async function uploadConfigAsset(file, field) {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('field', field);
+  const res = await fetch(`${BASE_URL}/admin/config/upload-asset`, {
+    method: 'POST',
+    body: formData,
+    credentials: 'include',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || 'فشل رفع الملف');
+  return data;
 }
 
 export async function updateStoreInfo(data) {
@@ -673,6 +895,18 @@ export async function getBanners(placement) {
   return data ? [data] : [];
 }
 
+/** What the database says the sitemap should contain (admin SEO checker). */
+export async function getSeoStatus() {
+  return request('/seo/status', { headers: jsonHeaders() });
+}
+
+/** Raw text of an API SEO file, e.g. 'sitemap.xml' or 'robots.txt' (admin SEO checker). */
+export async function getSeoApiText(file) {
+  const res = await fetch(`${BASE_URL}/seo/${file}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`${res.status}`);
+  return res.text();
+}
+
 /** Track impression or click event (public). */
 export async function trackBannerEvent(id, type) {
   return request(`/banners/${id}/track`, {
@@ -684,7 +918,24 @@ export async function trackBannerEvent(id, type) {
 
 /** Get all banners for admin dashboard. */
 export async function getAdminBanners() {
-  return request('/banners/admin', { headers: jsonHeaders() });
+  try {
+    const data = await request('/banners/admin', { headers: jsonHeaders() });
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.banners)) return data.banners;
+    if (data && Array.isArray(data.data)) return data.data;
+    if (data && Array.isArray(data.items)) return data.items;
+    return Array.isArray(data) ? data : [];
+  } catch (err) {
+    if (err?.status === 404) {
+      const data = await request('/admin/banners', { headers: jsonHeaders() });
+      if (Array.isArray(data)) return data;
+      if (data && Array.isArray(data.banners)) return data.banners;
+      if (data && Array.isArray(data.data)) return data.data;
+      if (data && Array.isArray(data.items)) return data.items;
+      return Array.isArray(data) ? data : [];
+    }
+    throw err;
+  }
 }
 
 /** Create a new banner. */

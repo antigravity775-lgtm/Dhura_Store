@@ -1,14 +1,20 @@
-﻿import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Upload, X, Loader2, ImagePlus, AlertCircle, Cloud, CheckCircle, Sparkles, Star } from 'lucide-react';
 import * as api from '../services/api';
-import { useAuth } from '../context/AuthContext';
 import { OptionPicker, BooleanPicker, parseAttrOptions, adminInputClass, adminSelectClass } from '../pages/admin/AdminUI';
+import { ScentPicker } from './ScentPicker';
+import {
+  buildOptionGroups,
+  cartesianSelections,
+  mergeGeneratedVariants,
+  selectionKey,
+} from '../utils/variantOptions';
 
 const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
-  const { user } = useAuth();
   const [categories, setCategories] = useState([]);
   const [brands, setBrands] = useState([]);
+  const [scents, setScents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
@@ -16,7 +22,8 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
   const [dragActive, setDragActive] = useState(false);
   const [uploadingIndex, setUploadingIndex] = useState(null);
 
-  const isEdit = !!editProduct;
+  // Duplicate opens the form with cloned fields but no id — must create, not update.
+  const isEdit = Boolean(editProduct?.id);
 
   const getInitialCondition = (cond) => {
     if (cond === 'New') return 1;
@@ -50,6 +57,7 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
     categoryId: editProduct?.categoryId || '',
     imageUrls: extractImageUrls(editProduct),
     isPromoted: editProduct?.isPromoted || false,
+    isTrending: editProduct?.isTrending || false,
     status: editProduct?.status || 'Active', // Replaced isHidden with status
     discountPrice: editProduct?.discountPrice?.toString() || '',
     promotionLabel: editProduct?.promotionLabel || '',
@@ -59,8 +67,10 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
     metaTitle: editProduct?.metaTitle || '',
     metaDescription: editProduct?.metaDescription || '',
     brandId: editProduct?.brandId || '',
+    scentIds: (editProduct?.scents || []).map((s) => s.id),
     variants: editProduct?.variants?.map(v => ({
       ...v,
+      imageUrl: v.imageUrl || '',
       attributes: v.attributes?.reduce((acc, attr) => {
         acc[attr.categoryAttribute?.id || attr.categoryAttributeId] = attr.value;
         return acc;
@@ -75,55 +85,134 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
 
   const [categoryAttributes, setCategoryAttributes] = useState([]);
   const [variantAttributes, setVariantAttributes] = useState([]);
+  const [attrsError, setAttrsError] = useState('');
+  const [combineNote, setCombineNote] = useState('');
+  /** Admin: which catalog values are enabled per VARIANT attr → { [attrId]: string[] } */
+  const [optionSelectedValues, setOptionSelectedValues] = useState({});
+  const [customOptionDraft, setCustomOptionDraft] = useState({});
+
+  const sumVariantStock = (variants) => (
+    (variants || []).reduce((sum, v) => sum + (parseInt(v.stockQuantity, 10) || 0), 0)
+  );
+
+  const combinedStock = form.hasVariants ? sumVariantStock(form.variants) : form.stockQuantity;
 
   // Fetch category attributes when category changes
   useEffect(() => {
     if (!form.categoryId) {
       setCategoryAttributes([]);
       setVariantAttributes([]);
+      setOptionSelectedValues({});
+      setAttrsError('');
       return;
     }
-    
+
+    setAttrsError('');
     Promise.all([
       api.getCategoryAttributes(form.categoryId, 'PRODUCT,BOTH'),
-      api.getCategoryAttributes(form.categoryId, 'VARIANT,BOTH')
+      api.getCategoryAttributes(form.categoryId, 'VARIANT,BOTH'),
     ])
       .then(([prodAttrs, varAttrs]) => {
-        setCategoryAttributes(prodAttrs || []);
-        setVariantAttributes(varAttrs || []);
+        const productAttrs = Array.isArray(prodAttrs) ? prodAttrs : [];
+        const variantAttrs = Array.isArray(varAttrs) ? varAttrs : [];
+        setCategoryAttributes(productAttrs);
+        // Option dimensions = VARIANT/BOTH only (SHEIN-style)
+        setVariantAttributes(variantAttrs);
+
+        // Seed selected values from existing variants, else all catalog options
+        const seeded = {};
+        variantAttrs.forEach((attr) => {
+          const id = String(attr.id);
+          const fromVariants = new Set();
+          (form.variants || []).forEach((v) => {
+            const val = v.attributes?.[attr.id];
+            if (val) fromVariants.add(String(val));
+          });
+          const catalog = parseAttrOptions(attr.options);
+          seeded[id] = fromVariants.size > 0 ? [...fromVariants] : [...catalog];
+        });
+        setOptionSelectedValues(seeded);
       })
-      .catch(err => console.error('Failed to load category attributes:', err));
+      .catch(() => {
+        setCategoryAttributes([]);
+        setVariantAttributes([]);
+        setAttrsError('تعذر تحميل خصائص التصنيف. أعد المحاولة أو تحقق من الاتصال.');
+      });
   }, [form.categoryId]);
+
+  // Keep product stock locked to variant sum while hasVariants
+  useEffect(() => {
+    if (!form.hasVariants) {
+      setCombineNote('');
+      return;
+    }
+    const total = sumVariantStock(form.variants);
+    setForm((prev) => (Number(prev.stockQuantity) === total ? prev : { ...prev, stockQuantity: total }));
+  }, [form.hasVariants, form.variants]);
 
   useEffect(() => {
     async function loadData() {
       try {
-        const [catsData, brandsData] = await Promise.all([
+        const [catsData, brandsData, scentsData] = await Promise.all([
           api.getCategories(),
-          api.getBrands().catch(() => []) // Graceful fail if brands API has issues
+          api.getBrands().catch(() => []),
+          api.getScents({ includeInactive: true }).catch(() => []),
         ]);
         setCategories(catsData || []);
         setBrands(brandsData || []);
+        setScents(scentsData || []);
       } catch {
         setCategories([
           { id: 'cat1', name: 'الطاقة الشمسية' },
           { id: 'cat2', name: 'لابتوبات' },
         ]);
         setBrands([]);
+        setScents([]);
       }
     }
     loadData();
   }, []);
 
-  // Keep gallery in sync when the full product is loaded for editing
+  // Keep form in sync when the full product is loaded for editing
   useEffect(() => {
     if (!editProduct?.id) return;
     setForm((prev) => ({
       ...prev,
+      title: editProduct.title || prev.title,
+      description: editProduct.description || prev.description,
+      price: editProduct.price != null ? String(editProduct.price) : prev.price,
+      currency: editProduct.currency || prev.currency,
+      condition: getInitialCondition(editProduct.condition),
+      stockQuantity: editProduct.stockQuantity ?? prev.stockQuantity,
+      categoryId: editProduct.categoryId || prev.categoryId,
       imageUrls: extractImageUrls(editProduct),
       imageAltTexts: extractImageAltTexts(editProduct),
+      isPromoted: editProduct.isPromoted || false,
+      isTrending: editProduct.isTrending || false,
+      status: editProduct.status || prev.status,
+      discountPrice: editProduct.discountPrice != null ? String(editProduct.discountPrice) : '',
+      promotionLabel: editProduct.promotionLabel || '',
+      sku: editProduct.sku || '',
+      hasVariants: editProduct.hasVariants || (editProduct.variants || []).length > 0,
+      lowStockThreshold: editProduct.lowStockThreshold ?? prev.lowStockThreshold,
+      metaTitle: editProduct.metaTitle || '',
+      metaDescription: editProduct.metaDescription || '',
+      brandId: editProduct.brandId || '',
+      scentIds: (editProduct.scents || []).map((s) => s.id),
+      variants: editProduct.variants?.map(v => ({
+        ...v,
+        imageUrl: v.imageUrl || '',
+        attributes: v.attributes?.reduce((acc, attr) => {
+          acc[attr.categoryAttribute?.id || attr.categoryAttributeId] = attr.value;
+          return acc;
+        }, {}) || {}
+      })) || [],
+      attributes: editProduct.attributes?.reduce((acc, attr) => {
+        acc[attr.categoryAttribute?.id || attr.categoryAttributeId] = attr.value;
+        return acc;
+      }, {}) || {},
     }));
-  }, [editProduct?.id, editProduct?.images?.length]);
+  }, [editProduct?.id, editProduct?.images?.length, editProduct?.variants?.length]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -177,6 +266,39 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
     });
   };
 
+  const handleVariantImageUpload = async (index, file) => {
+    if (!file || !file.type.startsWith('image/') || file.size > 5 * 1024 * 1024) {
+      setError('يرجى اختيار صورة صالحة (أقل من 5 ميجابايت)');
+      return;
+    }
+    setUploading(true);
+    setError('');
+    try {
+      const url = await api.uploadImageToCloudinary(file);
+      setForm((prev) => {
+        const variants = [...prev.variants];
+        variants[index] = { ...variants[index], imageUrl: url };
+        return { ...prev, variants };
+      });
+    } catch (err) {
+      setError(err.message || 'فشل رفع صورة المتغير');
+    }
+    setUploading(false);
+  };
+
+  const mapVariantsPayload = (variants) => variants.map((v) => ({
+    sku: v.sku,
+    price: parseFloat(v.price),
+    discountPrice: v.discountPrice ? parseFloat(v.discountPrice) : null,
+    stockQuantity: parseInt(v.stockQuantity, 10) || 0,
+    isActive: v.isActive !== false,
+    sortOrder: v.sortOrder ?? 0,
+    imageUrl: v.imageUrl?.trim() || null,
+    attributes: Object.entries(v.attributes || {})
+      .filter(([, value]) => value !== undefined && value !== '')
+      .map(([categoryAttributeId, value]) => ({ categoryAttributeId, value })),
+  }));
+
   const handleDrop = (e) => {
     e.preventDefault();
     setDragActive(false);
@@ -195,8 +317,20 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!form.title?.trim() || !form.price || (!isEdit && !form.categoryId) || !form.description?.trim()) {
-      setError('يرجى ملء جميع الحقول المطلوبة للتأكيد');
+    if (!form.title?.trim() || form.title.trim().length < 3) {
+      setError('عنوان المنتج يجب أن يكون 3 أحرف على الأقل');
+      return;
+    }
+    if (!form.description?.trim() || form.description.trim().length < 10) {
+      setError('وصف المنتج يجب أن يكون 10 أحرف على الأقل');
+      return;
+    }
+    if (!form.price || Number(form.price) <= 0) {
+      setError('يرجى إدخال سعر صحيح');
+      return;
+    }
+    if (!form.categoryId) {
+      setError('يرجى اختيار القسم');
       return;
     }
 
@@ -204,6 +338,18 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
     if (form.discountPrice && parseFloat(form.discountPrice) >= parseFloat(form.price)) {
       setError('سعر الخصم يجب أن يكون أقل من السعر الأصلي');
       return;
+    }
+
+    if (form.hasVariants) {
+      if (!form.variants?.length) {
+        setError('أضف متغيراً واحداً على الأقل أو عطّل المتغيرات');
+        return;
+      }
+      const invalid = form.variants.find((v) => !v.sku?.trim() || !v.price || v.stockQuantity === '' || v.stockQuantity == null);
+      if (invalid) {
+        setError('كل متغير يحتاج SKU وسعراً وكمية');
+        return;
+      }
     }
 
     setLoading(true);
@@ -216,24 +362,21 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
           description: form.description,
           price: parseFloat(form.price),
           currency: form.currency,
-          stockQuantity: parseInt(form.stockQuantity),
-          condition: parseInt(form.condition),
+          stockQuantity: form.hasVariants ? sumVariantStock(form.variants) : (parseInt(form.stockQuantity, 10) || 0),
+          condition: parseInt(form.condition, 10) || 1,
           categoryId: form.categoryId || editProduct.categoryId,
           images: form.imageUrls.map(url => ({ url, altText: form.imageAltTexts[url] || null })),
           isPromoted: form.isPromoted,
+          isTrending: form.isTrending,
           status: form.status,
           discountPrice: form.discountPrice ? parseFloat(form.discountPrice) : null,
           promotionLabel: form.promotionLabel || null,
           sku: form.sku || null,
           hasVariants: form.hasVariants,
-          variants: form.hasVariants ? form.variants.map(v => ({
-            ...v,
-            attributes: Object.entries(v.attributes || {})
-              .filter(([_, value]) => value !== undefined && value !== '')
-              .map(([categoryAttributeId, value]) => ({ categoryAttributeId, value }))
-          })) : [],
+          variants: form.hasVariants ? mapVariantsPayload(form.variants) : [],
           brandId: form.brandId || null,
-          lowStockThreshold: parseInt(form.lowStockThreshold) || 5,
+          scentIds: form.scentIds || [],
+          lowStockThreshold: parseInt(form.lowStockThreshold, 10) || 5,
           metaTitle: form.metaTitle || null,
           metaDescription: form.metaDescription || null,
           attributes: Object.entries(form.attributes)
@@ -246,25 +389,21 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
           description: form.description,
           price: parseFloat(form.price),
           currency: form.currency,
-          condition: parseInt(form.condition),
-          stockQuantity: parseInt(form.stockQuantity),
+          condition: parseInt(form.condition, 10) || 1,
+          stockQuantity: form.hasVariants ? sumVariantStock(form.variants) : (parseInt(form.stockQuantity, 10) || 0),
           categoryId: form.categoryId,
-          sellerId: user?.id,
           images: form.imageUrls.map(url => ({ url, altText: form.imageAltTexts[url] || null })),
           isPromoted: form.isPromoted,
+          isTrending: form.isTrending,
           status: form.status,
           discountPrice: form.discountPrice ? parseFloat(form.discountPrice) : null,
           promotionLabel: form.promotionLabel || null,
           sku: form.sku || null,
           hasVariants: form.hasVariants,
-          variants: form.hasVariants ? form.variants.map(v => ({
-            ...v,
-            attributes: Object.entries(v.attributes || {})
-              .filter(([_, value]) => value !== undefined && value !== '')
-              .map(([categoryAttributeId, value]) => ({ categoryAttributeId, value }))
-          })) : [],
+          variants: form.hasVariants ? mapVariantsPayload(form.variants) : [],
           brandId: form.brandId || null,
-          lowStockThreshold: parseInt(form.lowStockThreshold) || 5,
+          scentIds: form.scentIds || [],
+          lowStockThreshold: parseInt(form.lowStockThreshold, 10) || 5,
           metaTitle: form.metaTitle || null,
           metaDescription: form.metaDescription || null,
           attributes: Object.entries(form.attributes)
@@ -348,10 +487,33 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
         </div>
       </div>
 
+      {/* القسم — فوق المتغيرات حتى تُحمَّل الخصائص قبل إضافة الصفوف */}
+      <div>
+        <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">القسم</label>
+        <select
+          name="categoryId"
+          value={form.categoryId}
+          onChange={handleChange}
+          required
+          className="w-full px-4 py-3 border border-slate-200 dark:border-slate-600 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-gold-500/40 focus:border-gold-400 appearance-none cursor-pointer bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100"
+        >
+          <option value="" disabled>اختر القسم</option>
+          {categories.map(cat => (
+            <option key={cat.id} value={cat.id}>{cat.name}</option>
+          ))}
+        </select>
+        {attrsError ? (
+          <p className="mt-1 text-xs text-red-500 font-medium flex items-center gap-1">
+            <AlertCircle className="w-3 h-3" />
+            {attrsError}
+          </p>
+        ) : null}
+      </div>
+
       {/* ── إعدادات الظهور ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="p-4 bg-bone dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700">
-          <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">حالة المنتج</label>
+          <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">حالة العرض (الظهور)</label>
           <select
             name="status"
             value={form.status}
@@ -367,14 +529,22 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
         <div className="flex items-center justify-between p-4 bg-bone dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700">
           <div>
             <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">يحتوي على متغيرات (أحجام/ألوان)</label>
-            <span className="text-xs text-slate-500 dark:text-slate-400">تفعيل خيارات متعددة للمنتج</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              {form.categoryId
+                ? 'تفعيل خيارات متعددة للمنتج (مجموعات خصائص ثم توليد التركيبات)'
+                : 'اختر القسم أولاً لتفعيل المتغيرات'}
+            </span>
           </div>
           <button
             type="button"
             role="switch"
             aria-checked={form.hasVariants}
-            onClick={() => setForm(prev => ({ ...prev, hasVariants: !prev.hasVariants }))}
-            className={`relative inline-flex h-7 w-12 flex-shrink-0 items-center rounded-full transition-colors duration-300 focus:outline-none ${form.hasVariants ? 'bg-gold-500' : 'bg-slate-300 dark:bg-slate-600'}`}
+            disabled={!form.categoryId}
+            onClick={() => {
+              if (!form.categoryId) return;
+              setForm((prev) => ({ ...prev, hasVariants: !prev.hasVariants }));
+            }}
+            className={`relative inline-flex h-7 w-12 flex-shrink-0 items-center rounded-full transition-colors duration-300 focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed ${form.hasVariants ? 'bg-gold-500' : 'bg-slate-300 dark:bg-slate-600'}`}
           >
             <span className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform duration-300 ${form.hasVariants ? 'translate-x-6' : 'translate-x-1'}`} />
           </button>
@@ -384,34 +554,152 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
       {/* ── إدارة المتغيرات (Variants Manager) ── */}
       {form.hasVariants && (
         <div className="bg-slate-50 dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-4">
-          <div className="flex items-center justify-between">
+          {!form.categoryId ? (
+            <div className="rounded-xl border border-dashed border-amber-300/80 bg-amber-50/80 dark:bg-amber-900/20 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 leading-5">
+              اختر القسم أولاً لعرض خصائص المتغيرات.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <h4 className="text-sm font-bold text-slate-800 dark:text-white flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-gold-500" />
+                مجموعات الخيارات
+              </h4>
+              {variantAttributes.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-amber-300/80 bg-amber-50/80 dark:bg-amber-900/20 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 leading-5">
+                  لا توجد خصائص بنطاق «متغير» أو «كليهما». أضفها من إدارة التصنيفات (نوع SELECT مع قيم مفصولة بفاصلة).
+                </div>
+              ) : (
+                variantAttributes.map((attr) => {
+                  const attrId = String(attr.id);
+                  const catalog = parseAttrOptions(attr.options);
+                  const selected = optionSelectedValues[attrId] || [];
+                  const allValues = [...new Set([...catalog, ...selected])];
+                  return (
+                    <div key={attrId} className="rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700/50 p-3 space-y-2">
+                      <p className="text-xs font-bold text-slate-700 dark:text-slate-200">{attr.name}</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {allValues.map((val) => {
+                          const on = selected.includes(val);
+                          return (
+                            <button
+                              key={val}
+                              type="button"
+                              onClick={() => {
+                                setOptionSelectedValues((prev) => {
+                                  const cur = prev[attrId] || [];
+                                  return {
+                                    ...prev,
+                                    [attrId]: on ? cur.filter((v) => v !== val) : [...cur, val],
+                                  };
+                                });
+                              }}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                                on
+                                  ? 'bg-gold-500 text-white border-gold-500'
+                                  : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-600'
+                              }`}
+                            >
+                              {val}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={customOptionDraft[attrId] || ''}
+                          onChange={(e) => setCustomOptionDraft((prev) => ({ ...prev, [attrId]: e.target.value }))}
+                          placeholder="قيمة مخصصة…"
+                          className="flex-1 px-2 py-1.5 border border-slate-200 dark:border-slate-600 rounded-lg text-xs bg-white dark:bg-slate-800"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const raw = (customOptionDraft[attrId] || '').trim();
+                            if (!raw) return;
+                            setOptionSelectedValues((prev) => ({
+                              ...prev,
+                              [attrId]: [...new Set([...(prev[attrId] || []), raw])],
+                            }));
+                            setCustomOptionDraft((prev) => ({ ...prev, [attrId]: '' }));
+                          }}
+                          className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-600 text-slate-700 dark:text-slate-100"
+                        >
+                          إضافة
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="text-sm font-bold text-slate-800 dark:text-white flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-gold-500" />
-              متغيرات المنتج
+              صفوف المتغيرات
             </h4>
-            <button
-              type="button"
-              onClick={() => {
-                setForm(prev => ({
-                  ...prev,
-                  variants: [
-                    ...prev.variants,
-                    { sku: '', price: form.price, discountPrice: form.discountPrice, stockQuantity: 0, isActive: true, sortOrder: prev.variants.length }
-                  ]
-                }));
-              }}
-              className="px-3 py-1.5 bg-gold-50 text-gold-700 font-bold rounded-lg text-xs hover:bg-gold-100 transition-colors"
-            >
-              + إضافة متغير
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={!form.categoryId || variantAttributes.length === 0}
+                onClick={() => {
+                  const groups = buildOptionGroups(variantAttributes, [], optionSelectedValues);
+                  const selections = cartesianSelections(groups);
+                  if (selections.length === 0) {
+                    setError('اختر قيمة واحدةً واحداً على الأقل لكل مجموعة خيارات ثم ولّد التركيبات');
+                    return;
+                  }
+                  const next = mergeGeneratedVariants({
+                    existingVariants: form.variants,
+                    selections,
+                    optionGroups: groups,
+                    basePrice: form.price,
+                    baseDiscountPrice: form.discountPrice,
+                    skuPrefix: (form.title || 'VAR').slice(0, 8).replace(/\s+/g, '').toUpperCase() || 'VAR',
+                  });
+                  setForm((prev) => ({ ...prev, variants: next }));
+                  setError('');
+                  setCombineNote(`تم توليد ${next.length} تركيبة`);
+                }}
+                className="px-3 py-1.5 bg-stone-900 dark:bg-white text-white dark:text-stone-900 font-bold rounded-lg text-xs hover:opacity-90 transition-opacity disabled:opacity-40"
+              >
+                توليد التركيبات
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setForm((prev) => ({
+                    ...prev,
+                    variants: [
+                      ...prev.variants,
+                      {
+                        sku: '',
+                        price: form.price,
+                        discountPrice: form.discountPrice,
+                        stockQuantity: 0,
+                        isActive: true,
+                        sortOrder: prev.variants.length,
+                        imageUrl: '',
+                        attributes: {},
+                      },
+                    ],
+                  }));
+                }}
+                className="px-3 py-1.5 bg-gold-50 text-gold-700 font-bold rounded-lg text-xs hover:bg-gold-100 transition-colors"
+              >
+                + إضافة صف
+              </button>
+            </div>
           </div>
 
           {form.variants.length === 0 ? (
-            <div className="text-center py-6 text-sm text-slate-500">لا يوجد أي متغيرات مضافة حتى الآن.</div>
+            <div className="text-center py-6 text-sm text-slate-500">
+              لا توجد صفوف بعد — اختر قيم الخيارات ثم «توليد التركيبات»، أو أضف صفاً يدوياً.
+            </div>
           ) : (
             <div className="space-y-3">
               {form.variants.map((variant, index) => (
-                <div key={index} className="grid grid-cols-1 md:grid-cols-5 gap-2 p-3 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl relative">
+                <div key={`${selectionKey(variant.attributes || {})}-${index}`} className="grid grid-cols-1 md:grid-cols-5 gap-2 p-3 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl relative">
                   <div>
                     <label className="block text-[10px] font-bold text-slate-400 mb-1">SKU المتغير</label>
                     <input
@@ -420,7 +708,7 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
                       onChange={(e) => {
                         const newVariants = [...form.variants];
                         newVariants[index].sku = e.target.value;
-                        setForm(prev => ({ ...prev, variants: newVariants }));
+                        setForm((prev) => ({ ...prev, variants: newVariants }));
                       }}
                       className="w-full px-2 py-1.5 border border-slate-200 dark:border-slate-600 rounded-lg text-xs bg-white dark:bg-slate-800"
                       placeholder="مثال: BLK-50ML"
@@ -434,7 +722,7 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
                       onChange={(e) => {
                         const newVariants = [...form.variants];
                         newVariants[index].price = e.target.value;
-                        setForm(prev => ({ ...prev, variants: newVariants }));
+                        setForm((prev) => ({ ...prev, variants: newVariants }));
                       }}
                       className="w-full px-2 py-1.5 border border-slate-200 dark:border-slate-600 rounded-lg text-xs bg-white dark:bg-slate-800"
                     />
@@ -447,7 +735,7 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
                       onChange={(e) => {
                         const newVariants = [...form.variants];
                         newVariants[index].discountPrice = e.target.value;
-                        setForm(prev => ({ ...prev, variants: newVariants }));
+                        setForm((prev) => ({ ...prev, variants: newVariants }));
                       }}
                       className="w-full px-2 py-1.5 border border-slate-200 dark:border-slate-600 rounded-lg text-xs bg-white dark:bg-slate-800"
                     />
@@ -460,7 +748,7 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
                       onChange={(e) => {
                         const newVariants = [...form.variants];
                         newVariants[index].stockQuantity = e.target.value;
-                        setForm(prev => ({ ...prev, variants: newVariants }));
+                        setForm((prev) => ({ ...prev, variants: newVariants }));
                       }}
                       className="w-full px-2 py-1.5 border border-slate-200 dark:border-slate-600 rounded-lg text-xs bg-white dark:bg-slate-800"
                     />
@@ -469,9 +757,9 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
                     <button
                       type="button"
                       onClick={() => {
-                        setForm(prev => ({
+                        setForm((prev) => ({
                           ...prev,
-                          variants: prev.variants.filter((_, i) => i !== index)
+                          variants: prev.variants.filter((_, i) => i !== index),
                         }));
                       }}
                       className="p-1.5 bg-red-50 text-red-500 rounded-lg hover:bg-red-100 transition-colors"
@@ -480,7 +768,63 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
                       <X className="w-4 h-4" />
                     </button>
                   </div>
+                  <div className="col-span-full flex flex-wrap items-center gap-3 border-t border-slate-100 dark:border-slate-600 pt-3">
+                    <div className="w-14 h-14 rounded-lg border border-slate-200 dark:border-slate-600 overflow-hidden bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                      {variant.imageUrl ? (
+                        <img src={variant.imageUrl} alt="" className="w-full h-full object-cover" />
+                      ) : (
+                        <ImagePlus className="w-5 h-5 text-slate-400" />
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="px-3 py-1.5 bg-gold-50 text-gold-700 font-bold rounded-lg text-xs hover:bg-gold-100 transition-colors cursor-pointer">
+                        {variant.imageUrl ? 'تغيير الصورة' : 'رفع صورة المتغير'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          disabled={uploading}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) handleVariantImageUpload(index, file);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      {variant.imageUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const newVariants = [...form.variants];
+                            newVariants[index] = { ...newVariants[index], imageUrl: '' };
+                            setForm((prev) => ({ ...prev, variants: newVariants }));
+                          }}
+                          className="px-3 py-1.5 bg-red-50 text-red-600 font-bold rounded-lg text-xs hover:bg-red-100 transition-colors"
+                        >
+                          إزالة الصورة
+                        </button>
+                      ) : null}
+                      <input
+                        type="url"
+                        value={variant.imageUrl || ''}
+                        onChange={(e) => {
+                          const newVariants = [...form.variants];
+                          newVariants[index] = { ...newVariants[index], imageUrl: e.target.value };
+                          setForm((prev) => ({ ...prev, variants: newVariants }));
+                        }}
+                        placeholder="أو الصق رابط صورة"
+                        className="min-w-[200px] flex-1 px-2 py-1.5 border border-slate-200 dark:border-slate-600 rounded-lg text-xs bg-white dark:bg-slate-800"
+                      />
+                    </div>
+                  </div>
                   <div className="col-span-full border-t border-slate-100 dark:border-slate-600 my-2 pt-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                    {variantAttributes.length === 0 ? (
+                      <div className="col-span-full rounded-xl border border-dashed border-amber-300/80 bg-amber-50/80 dark:bg-amber-900/20 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 leading-5">
+                        {form.categoryId
+                          ? 'لا توجد خصائص لهذا التصنيف بعد. أضف خصائص من إدارة التصنيفات (يفضّل النطاق: متغير أو كليهما).'
+                          : 'اختر التصنيف أولاً لعرض خصائص المتغيرات.'}
+                      </div>
+                    ) : null}
                     {variantAttributes.map(attr => {
                       const val = variant.attributes?.[attr.id] ?? '';
                       const handleAttrChange = (newVal) => {
@@ -552,6 +896,30 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
               ))}
             </div>
           )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 dark:border-slate-600 pt-3">
+            <div className="text-xs text-slate-600 dark:text-slate-300">
+              إجمالي كميات المتغيرات:{' '}
+              <span className="font-bold text-gold-700 dark:text-gold-300">{combinedStock}</span>
+              {form.variants.length > 0 ? (
+                <span className="text-slate-400"> من {form.variants.length} متغير</span>
+              ) : null}
+              {combineNote ? (
+                <span className="block mt-1 text-emerald-600 dark:text-emerald-400">{combineNote}</span>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const total = sumVariantStock(form.variants);
+                setForm((prev) => ({ ...prev, stockQuantity: total }));
+                setCombineNote(`تم التجميع — الإجمالي ${total} من ${form.variants.length} متغيرات`);
+              }}
+              className="px-3 py-1.5 bg-gold-500 text-white font-bold rounded-lg text-xs hover:bg-gold-600 transition-colors"
+            >
+              تجميع
+            </button>
+          </div>
         </div>
       )}
 
@@ -564,7 +932,7 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
 
         {/* Toggle Switch for isPromoted */}
         <div className="flex items-center justify-between">
-          <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">منتج مُروّج (مميز)</label>
+          <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">منتج مُروّج (عرض / مميز)</label>
           <button
             type="button"
             role="switch"
@@ -579,6 +947,28 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
             <span
               className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition-transform duration-300 ${
                 form.isPromoted ? 'translate-x-6' : 'translate-x-1'
+              }`}
+            />
+          </button>
+        </div>
+
+        {/* Toggle Switch for isTrending */}
+        <div className="flex items-center justify-between">
+          <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">الأكثر رواجاً (ترند)</label>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={form.isTrending}
+            onClick={() => setForm(prev => ({ ...prev, isTrending: !prev.isTrending }))}
+            className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-stone-500/40 ${
+              form.isTrending
+                ? 'bg-stone-900 dark:bg-stone-100 shadow-lg'
+                : 'bg-slate-200 dark:bg-slate-600'
+            }`}
+          >
+            <span
+              className={`inline-block h-5 w-5 transform rounded-full bg-white dark:bg-stone-900 shadow-md transition-transform duration-300 ${
+                form.isTrending ? 'translate-x-6' : 'translate-x-1'
               }`}
             />
           </button>
@@ -628,25 +1018,6 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
         </div>
       </div>
 
-      {/* القسم */}
-      {!isEdit && (
-        <div>
-          <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">القسم</label>
-          <select
-            name="categoryId"
-            value={form.categoryId}
-            onChange={handleChange}
-            required
-            className="w-full px-4 py-3 border border-slate-200 dark:border-slate-600 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-gold-500/40 focus:border-gold-400 appearance-none cursor-pointer bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100"
-          >
-            <option value="" disabled>اختر القسم</option>
-            {categories.map(cat => (
-              <option key={cat.id} value={cat.id}>{cat.name}</option>
-            ))}
-          </select>
-        </div>
-      )}
-
       {/* العلامة التجارية */}
       <div>
         <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">العلامة التجارية (اختياري)</label>
@@ -661,6 +1032,17 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
             <option key={brand.id} value={brand.id}>{brand.name}</option>
           ))}
         </select>
+      </div>
+
+      {/* الروائح / عائلات العطور */}
+      <div>
+        <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">الروائح (اختياري)</label>
+        <ScentPicker
+          scents={scents}
+          value={form.scentIds}
+          onChange={(scentIds) => setForm((prev) => ({ ...prev, scentIds }))}
+        />
+        <p className="text-[10px] text-slate-400 mt-1">يمكن اختيار أكثر من رائحة لنفس المنتج.</p>
       </div>
 
       {/* المواصفات (الخصائص الديناميكية) */}
@@ -749,24 +1131,10 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
         </div>
       )}
 
-      {/* حالة المنتج، الحالة، الكمية */}
+      {/* حالة القطعة، الكمية */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div>
-          <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">حالة العرض (الظهور)</label>
-          <select
-            name="status"
-            value={form.status || 'Draft'}
-            onChange={handleChange}
-            className="w-full px-4 py-3 border border-slate-200 dark:border-slate-600 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-gold-500/40 focus:border-gold-400 appearance-none cursor-pointer bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100"
-          >
-            <option value="Draft">مسودة (Draft)</option>
-            <option value="Active">نشط (Active)</option>
-            <option value="OutOfStock">نفدت الكمية (Out Of Stock)</option>
-            <option value="Archived">مؤرشف (Archived)</option>
-          </select>
-        </div>
-        <div>
-          <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">حالة المنتج</label>
+          <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">حالة القطعة (جديد / مستعمل)</label>
           <div className="flex gap-2">
             {[
               { val: 1, label: 'جديد' },
@@ -788,14 +1156,19 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
           </div>
         </div>
         <div>
-          <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">الكمية بالمخزون</label>
+          <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">
+            الكمية بالمخزون
+            {form.hasVariants ? <span className="text-slate-400 font-medium"> (مجمّعة من المتغيرات)</span> : null}
+          </label>
           <input
             type="number"
             name="stockQuantity"
-            value={form.stockQuantity}
+            value={form.hasVariants ? combinedStock : form.stockQuantity}
             onChange={handleChange}
             min="0"
-            className="w-full px-4 py-3 border border-slate-200 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-gold-500/40 focus:border-gold-400"
+            readOnly={form.hasVariants}
+            disabled={form.hasVariants}
+            className={`w-full px-4 py-3 border border-slate-200 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-gold-500/40 focus:border-gold-400 ${form.hasVariants ? 'opacity-80 cursor-not-allowed' : ''}`}
           />
         </div>
         <div>
@@ -810,49 +1183,6 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
           />
         </div>
       </div>
-
-      {/* SEO و العلامة التجارية */}
-      <div className="bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700/50 p-4 space-y-4">
-        <div className="flex items-center gap-2 mb-1">
-          <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">تحسين محركات البحث (SEO) والعلامة التجارية</span>
-        </div>
-        <div className="grid grid-cols-1 gap-4">
-          <div>
-            <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">العلامة التجارية (Brand ID) - اختياري</label>
-            <input
-              type="text"
-              name="brandId"
-              value={form.brandId || ''}
-              onChange={handleChange}
-              placeholder="معرف العلامة التجارية إن وجد"
-              className="w-full px-4 py-2 border border-slate-200 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-gold-500/40 focus:border-gold-400"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">عنوان SEO (Meta Title)</label>
-            <input
-              type="text"
-              name="metaTitle"
-              value={form.metaTitle || ''}
-              onChange={handleChange}
-              placeholder="عنوان مخصص لمحركات البحث (اختياري)"
-              className="w-full px-4 py-2 border border-slate-200 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-gold-500/40 focus:border-gold-400"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">وصف SEO (Meta Description)</label>
-            <textarea
-              name="metaDescription"
-              value={form.metaDescription || ''}
-              onChange={handleChange}
-              rows={2}
-              placeholder="وصف مخصص لمحركات البحث (اختياري)"
-              className="w-full px-4 py-2 border border-slate-200 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-gold-500/40 focus:border-gold-400 resize-none"
-            />
-          </div>
-        </div>
-      </div>
-
 
       {/* رفع الصور — Multi-Image Gallery */}
       <div>
@@ -1001,19 +1331,36 @@ const AddProductForm = ({ onSuccess, onCancel, editProduct }) => {
         />
       </div>
 
-      {/* إعدادات تحسين محركات البحث SEO */}
-      <details className="group border-t border-slate-100 dark:border-slate-700 pt-3">
-        <summary className="text-sm font-bold text-slate-600 dark:text-slate-400 cursor-pointer hover:text-gold-500 transition-colors list-none">
-          إعدادات تحسين محركات البحث (SEO) للمنتج
+      {/* SEO اختياري — خاص بهذا المنتج فقط */}
+      <details className="group rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/40 p-4">
+        <summary className="text-sm font-bold text-slate-600 dark:text-slate-300 cursor-pointer hover:text-gold-500 transition-colors list-none">
+          SEO للمنتج (اختياري)
         </summary>
-        <div className="mt-3 space-y-3">
+        <p className="text-[11px] text-slate-400 mt-2 mb-3 leading-relaxed">
+          إعدادات SEO العامة للموقع (العنوان، الوصف، OG) من تبويب «تخصيص المتجر». هنا يمكنك تخصيص عنوان ووصف صفحة هذا المنتج فقط في نتائج البحث.
+        </p>
+        <div className="space-y-3">
           <div>
-            <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">عنوان الميتا (Meta Title)</label>
-            <input type="text" name="metaTitle" value={form.metaTitle} onChange={handleChange} className="w-full px-4 py-2 border border-slate-200 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-gold-500/40" />
+            <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">عنوان Meta للمنتج</label>
+            <input
+              type="text"
+              name="metaTitle"
+              value={form.metaTitle}
+              onChange={handleChange}
+              placeholder="يُستخدم عنوان المنتج إذا تُرك فارغاً"
+              className={adminInputClass}
+            />
           </div>
           <div>
-            <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">وصف الميتا (Meta Description)</label>
-            <textarea name="metaDescription" value={form.metaDescription} onChange={handleChange} rows="2" className="w-full px-4 py-2 border border-slate-200 dark:border-slate-600 rounded-xl text-sm bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-gold-500/40 resize-none" />
+            <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">وصف Meta للمنتج</label>
+            <textarea
+              name="metaDescription"
+              value={form.metaDescription}
+              onChange={handleChange}
+              rows={2}
+              placeholder="يُستخدم وصف المنتج إذا تُرك فارغاً"
+              className={`${adminInputClass} resize-none min-h-[72px]`}
+            />
           </div>
         </div>
       </details>

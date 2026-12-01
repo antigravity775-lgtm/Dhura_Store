@@ -16,7 +16,8 @@ const loadUserFromToken = async (token) => {
       email: true,
       role: true,
       isVerified: true,
-      isBlocked: true
+      isBlocked: true,
+      deletedAt: true
     }
   });
 
@@ -24,7 +25,7 @@ const loadUserFromToken = async (token) => {
     throw new UnauthorizedError('User not found');
   }
 
-  if (user.isBlocked) {
+  if (user.isBlocked || user.deletedAt) {
     throw new UnauthorizedError('تم حظر حسابك. يرجى التواصل مع الدعم.');
   }
 
@@ -60,6 +61,10 @@ const protect = async (req, res, next) => {
       }
       if (error instanceof UnauthorizedError) {
         throw error;
+      }
+      if (error.name === 'PrismaClientValidationError') {
+        console.error('[auth] Prisma client out of date — run: npx prisma migrate deploy && npx prisma generate, then restart the API.', error.message);
+        throw new UnauthorizedError('خطأ في الخادم. أعد تشغيل الخادم بعد تحديث قاعدة البيانات.');
       }
       console.error(error);
       throw new UnauthorizedError('Not authorized, token failed');

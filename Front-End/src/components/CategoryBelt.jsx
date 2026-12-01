@@ -1,123 +1,131 @@
 /**
- * CategoryBelt — حزام الفئات الأفقي المدمج
+ * CategoryBelt — حزام الفئات الدائري للصفحة الرئيسية
  *
- * EN: Compact horizontal scrolling category belt for the homepage.
- *     Small circular icons with labels. Links to individual categories.
- *     "View All" links to /categories dedicated page.
+ * EN: Premium horizontal circular category discovery belt for the homepage.
+ *     Lightweight circles with gold outline, image/logo centered, name below.
+ *     No product counts — discovery-first presentation.
  *
- * AR: حزام فئات أفقي مدمج للصفحة الرئيسية.
- *     أيقونات دائرية صغيرة مع تسميات. يربط بصفحات الفئات.
- *     "عرض الكل" يوجه لصفحة /categories.
+ * AR: حزام فئات دائري أفقي فاخر للصفحة الرئيسية.
  */
 
-import React, { useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { ChevronLeft } from 'lucide-react';
-import { getOptimizedImageUrl, IMAGE_WIDTHS } from '../utils/cloudinaryUrl';
+import React, { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ChevronLeft, LayoutGrid } from 'lucide-react';
+import { getResponsiveCloudinarySources } from '../utils/cloudinaryUrl';
 
-const CATEGORY_EMOJI_MAP = {
-  'هواتف': '📱',
-  'لابتوبات': '💻',
-  'إلكترونيات': '🔌',
-  'الطاقة الشمسية': '☀️',
-  'البن اليمني': '☕',
-  'ملابس': '👕',
-  'أحذية': '👟',
-  'ساعات': '⌚',
-  'مجوهرات': '💎',
-  'أثاث': '🪑',
-  'أجهزة منزلية': '🏠',
-  'سيارات': '🚗',
-  'رياضة': '⚽',
-  'كتب': '📚',
-  'ألعاب': '🎮',
-  'عطور': '🧴',
-  'صحة': '💊',
-  'طعام': '🍽️',
-  'حيوانات': '🐾',
-  'أطفال': '👶',
-};
-
-const DEFAULT_EMOJI = '🏷️';
 const SKELETON_COUNT = 8;
+const CIRCLE_SIZE = 'w-16 h-16 sm:w-[72px] sm:h-[72px]';
+const ITEM_WIDTH = 'w-[72px] sm:w-[80px]';
+
+function getCategoryHref(category) {
+  const { name, slug } = category;
+  return slug
+    ? `/category/${encodeURIComponent(slug)}`
+    : `/category/${encodeURIComponent(name)}`;
+}
+
+function CategoryCircle({ iconUrl, name }) {
+  const [imgError, setImgError] = useState(false);
+  const hasImage = iconUrl && !imgError;
+  const initial = name?.trim()?.charAt(0) || '؟';
+  const beltSources = hasImage
+    ? getResponsiveCloudinarySources(iconUrl, { widths: [160, 240, 320], fallbackWidth: 240 })
+    : null;
+
+  return (
+    <div
+      className={`${CIRCLE_SIZE} rounded-full overflow-hidden bg-bone-50 dark:bg-slate-900/90 border border-gold-500/20 group-hover:border-gold-500/45 group-focus-visible:border-gold-500/50 flex items-center justify-center p-2 transition-colors duration-200 motion-reduce:transition-none`}
+    >
+      {hasImage ? (
+        <img
+          src={beltSources.src}
+          srcSet={beltSources.srcSet}
+          sizes="80px"
+          decoding="async"
+          alt=""
+          loading="lazy"
+          width={72}
+          height={72}
+          className="max-w-full max-h-full object-contain motion-reduce:transform-none group-hover:scale-105 transition-transform duration-200"
+          onError={() => setImgError(true)}
+        />
+      ) : (
+        <span
+          className="text-base sm:text-lg font-semibold text-gold-600/80 dark:text-gold-400/90 select-none leading-none"
+          aria-hidden="true"
+        >
+          {initial}
+        </span>
+      )}
+    </div>
+  );
+}
 
 function BeltItemSkeleton() {
   return (
-    <div className="flex flex-col items-center gap-1.5 flex-shrink-0 w-[68px] sm:w-[76px]">
-      <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full skeleton-shimmer" />
-      <div className="h-2.5 w-12 rounded skeleton-shimmer" />
+    <div className={`flex flex-col items-center gap-1.5 flex-shrink-0 ${ITEM_WIDTH}`}>
+      <div className={`${CIRCLE_SIZE} rounded-full skeleton-shimmer`} />
+      <div className="h-3 w-12 rounded skeleton-shimmer" />
     </div>
   );
 }
 
 const CategoryBeltItem = React.memo(({ category }) => {
-  const navigate = useNavigate();
-  const { name, slug, iconUrl } = category;
-  const emoji = CATEGORY_EMOJI_MAP[name] || DEFAULT_EMOJI;
-  const href = slug ? `/category/${slug}` : `/category/${encodeURIComponent(name)}`;
+  const { name, iconUrl } = category;
+  const href = getCategoryHref(category);
 
   return (
-    <button
-      type="button"
-      onClick={() => navigate(href)}
-      className="group flex flex-col items-center gap-1.5 flex-shrink-0 w-[68px] sm:w-[76px] focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/50 rounded-lg"
+    <Link
+      to={href}
+      className={`group flex flex-col items-center gap-1.5 flex-shrink-0 ${ITEM_WIDTH} min-h-[44px] py-0.5 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/40 motion-reduce:transition-none active:scale-[0.98] motion-reduce:active:scale-100`}
       aria-label={`تصفح قسم ${name}`}
     >
-      <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-sm group-hover:shadow-md group-hover:border-gold-300 dark:group-hover:border-gold-600 transition-all duration-200 group-active:scale-95 flex items-center justify-center">
-        {iconUrl ? (
-          <img
-            src={getOptimizedImageUrl(iconUrl, IMAGE_WIDTHS.CATEGORY_CARD)}
-            alt={name}
-            loading="lazy"
-            width="64"
-            height="64"
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <span className="text-2xl sm:text-3xl select-none" aria-hidden="true">
-            {emoji}
-          </span>
-        )}
-      </div>
-      <span className="text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300 text-center leading-tight line-clamp-2 w-full group-hover:text-gold-600 dark:group-hover:text-gold-400 transition-colors">
+      <CategoryCircle iconUrl={iconUrl} name={name} />
+      <span className="text-[13px] sm:text-sm font-medium text-slate-600 dark:text-slate-400 text-center leading-snug line-clamp-2 w-full group-hover:text-gold-700 dark:group-hover:text-gold-400 transition-colors duration-200 motion-reduce:transition-none">
         {name}
       </span>
-    </button>
+    </Link>
   );
 });
 
 CategoryBeltItem.displayName = 'CategoryBeltItem';
 
-const CategoryBelt = React.memo(({ categories = [], isLoading = false, limit = 16 }) => {
+const CategoryBelt = React.memo(({ categories = [], isLoading = false, limit = 16, title = 'الفئات' }) => {
   const scrollRef = useRef(null);
   const visibleCategories = categories.slice(0, limit);
 
   return (
-    <section id="categories-section" className="mb-5 sm:mb-6">
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white tracking-tight">
-          الفئات
+    <section id="categories-section" className="mb-4 sm:mb-5" aria-labelledby="category-belt-heading">
+      <div className="flex items-center justify-between mb-2.5 sm:mb-3 gap-3">
+        <h2
+          id="category-belt-heading"
+          className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white tracking-tight"
+        >
+          {title}
         </h2>
         <Link
           to="/categories"
-          className="inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-gold-600 dark:text-gold-400 hover:text-gold-700 dark:hover:text-gold-300 transition-colors"
+          className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-1 text-xs sm:text-sm font-bold text-gold-600 dark:text-gold-400 hover:text-gold-700 dark:hover:text-gold-300 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/40 rounded-lg"
         >
-          عرض الكل
-          <ChevronLeft className="w-3.5 h-3.5" />
+          <span>عرض الكل</span>
+          <ChevronLeft className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
         </Link>
       </div>
 
       <div
         ref={scrollRef}
-        className="category-belt-scroll flex gap-3 sm:gap-4 overflow-x-auto scrollbar-hide pb-1 -mx-1 px-1 snap-x snap-mandatory"
+        className="category-belt-scroll flex gap-3 sm:gap-4 overflow-x-auto scrollbar-hide pb-0.5 -mx-1 px-1 snap-x snap-mandatory"
         style={{ WebkitOverflowScrolling: 'touch' }}
+        role="list"
       >
         {isLoading
           ? Array.from({ length: SKELETON_COUNT }).map((_, i) => (
-              <BeltItemSkeleton key={`belt-skel-${i}`} />
+              <div key={`belt-skel-${i}`} className="snap-start" role="listitem">
+                <BeltItemSkeleton />
+              </div>
             ))
           : visibleCategories.map((cat) => (
-              <div key={cat.id} className="snap-start">
+              <div key={cat.id} className="snap-start" role="listitem">
                 <CategoryBeltItem category={cat} />
               </div>
             ))}
@@ -125,12 +133,13 @@ const CategoryBelt = React.memo(({ categories = [], isLoading = false, limit = 1
         {!isLoading && categories.length > limit && (
           <Link
             to="/categories"
-            className="flex flex-col items-center justify-center gap-1.5 flex-shrink-0 w-[68px] sm:w-[76px] snap-start"
+            className={`group flex flex-col items-center gap-1.5 flex-shrink-0 ${ITEM_WIDTH} min-h-[44px] py-0.5 snap-start focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/40 rounded-lg`}
+            aria-label="عرض المزيد من الفئات"
           >
-            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-slate-100 dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-600 flex items-center justify-center hover:border-gold-400 hover:bg-gold-50 dark:hover:bg-gold-900/20 transition-colors">
-              <ChevronLeft className="w-5 h-5 text-slate-400" />
+            <div className={`${CIRCLE_SIZE} rounded-full bg-bone-50 dark:bg-slate-900/90 border border-dashed border-gold-500/25 group-hover:border-gold-500/45 flex items-center justify-center transition-colors duration-200 motion-reduce:transition-none`}>
+              <ChevronLeft className="w-5 h-5 text-gold-500/70 group-hover:text-gold-600" aria-hidden="true" />
             </div>
-            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">
+            <span className="text-[13px] sm:text-sm font-medium text-slate-500 dark:text-slate-400 text-center leading-snug">
               المزيد
             </span>
           </Link>
@@ -138,7 +147,8 @@ const CategoryBelt = React.memo(({ categories = [], isLoading = false, limit = 1
       </div>
 
       {!isLoading && categories.length === 0 && (
-        <p className="text-center text-sm text-slate-400 dark:text-slate-500 py-4">
+        <p className="text-center text-sm text-slate-400 dark:text-slate-500 py-3 flex items-center justify-center gap-2">
+          <LayoutGrid className="w-4 h-4 opacity-50" aria-hidden="true" />
           لا توجد فئات حالياً
         </p>
       )}

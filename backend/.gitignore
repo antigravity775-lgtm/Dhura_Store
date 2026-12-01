@@ -22,6 +22,9 @@ node_modules/.prisma
 # Uploads (local dev only, images go to Cloudinary in production)
 uploads/
 
+# Local backup dumps (contain secrets / password hashes)
+backups/
+
 # OS
 .DS_Store
 Thumbs.db

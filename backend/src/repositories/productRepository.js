@@ -2,7 +2,7 @@ const prisma = require('../prismaClient');
 
 class ProductRepository {
   /**
-   * Get products with details (including category and seller)
+   * Get products with details (including category)
    * @returns {Promise<Array>} List of products
    */
   async getProductsWithDetails() {
@@ -11,6 +11,7 @@ class ProductRepository {
       include: {
         category: {
           select: { name: true }
+        }
       }
     });
   }
@@ -25,6 +26,7 @@ class ProductRepository {
       include: {
         category: {
           select: { name: true }
+        }
       },
       orderBy: { createdAt: 'desc' }
     });
@@ -41,6 +43,7 @@ class ProductRepository {
       include: {
         category: {
           select: { name: true }
+        }
       }
     });
   }

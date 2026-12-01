@@ -10,19 +10,49 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Teeb Rose Palette (matches 6eeb.com agate scale)
+        // Runtime site theme tokens (admin → CSS variables)
+        site: {
+          primary: 'var(--color-primary)',
+          secondary: 'var(--color-secondary)',
+          accent: 'var(--color-accent)',
+          focus: 'var(--color-focus, var(--color-accent))',
+          bg: 'var(--color-background)',
+          'bg-dark': 'var(--color-background-dark, #0a0a0a)',
+          surface: 'var(--color-surface)',
+          'surface-dark': 'var(--color-surface-dark, #141414)',
+          text: 'var(--color-text)',
+          'text-dark': 'var(--color-text-on-dark, #f8fafc)',
+          muted: 'var(--color-textMuted)',
+          'muted-dark': 'var(--color-muted-on-dark, #94a3b8)',
+          border: 'var(--color-border)',
+          'border-dark': 'var(--color-border-on-dark, #334155)',
+          success: 'var(--color-success)',
+          warning: 'var(--color-warning)',
+          error: 'var(--color-error)',
+          sale: 'var(--color-sale, #E6533D)',
+          'sale-dark': 'var(--color-sale-on-dark, #FF7A62)',
+          'success-soft': 'var(--color-success-soft)',
+          'warning-soft': 'var(--color-warning-soft)',
+          'error-soft': 'var(--color-error-soft)',
+          'success-soft-dark': 'var(--color-success-soft-dark)',
+          'warning-soft-dark': 'var(--color-warning-soft-dark)',
+          'error-soft-dark': 'var(--color-error-soft-dark)',
+          'accent-soft': 'var(--color-accent-soft)',
+          'accent-soft-dark': 'var(--color-accent-soft-dark)',
+        },
+        // Teeb Gold Palette — wired to runtime CSS variables from site config
         gold: {
-          50: '#FAF0F2',
-          100: '#F2D7DD',
-          200: '#E6B2BE',
-          300: '#D6899A',
-          400: '#C25D73', // Night Mode Teeb Rose
-          500: '#A63B54', // Light Mode Teeb Rose
-          600: '#A63B54', // Light Mode Teeb Rose
-          700: '#C25D73', // Night Mode Teeb Rose
-          800: '#631423',
-          900: '#4D101A',
-          950: '#210609',
+          50: 'var(--gold-50, #FAF0F2)',
+          100: 'var(--gold-100, #F2D7DD)',
+          200: 'var(--gold-200, #E6B2BE)',
+          300: 'var(--gold-300, #D6899A)',
+          400: 'var(--gold-400, #C25D73)',
+          500: 'var(--gold-500, #A63B54)',
+          600: 'var(--gold-600, #A63B54)',
+          700: 'var(--gold-700, #C25D73)',
+          800: 'var(--gold-800, #631423)',
+          900: 'var(--gold-900, #4D101A)',
+          950: 'var(--gold-950, #210609)',
         },
         // Teeb Neutral Overrides
         slate: {
@@ -35,9 +65,9 @@ export default {
         },
         // Bone Palette (Background/Light) - Centers on #F8F6EF
         bone: {
-          DEFAULT: '#F8F6EF',
-          50: '#FCFBF8',
-          100: '#F8F6EF', // Primary Bone White
+          DEFAULT: 'var(--color-background, #F8F6EF)',
+          50: 'var(--color-background, #FCFBF8)',
+          100: 'var(--color-background, #F8F6EF)',
           200: '#EFEADD',
           300: '#E4DBCA',
           400: '#D6C8B2',

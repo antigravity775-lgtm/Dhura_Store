@@ -3,18 +3,14 @@
   "version": "1.0.0",
   "description": "Node.js backend for Yemeni E-commerce store (converted from C#/.NET)",
   "main": "server.js",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/antigravity775-lgtm/Dhura_Store.git"
-  },
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
-    "migrate:images": "node prisma/scripts/migrate-images-safe.mjs",
-    "migrate:images:cleanup": "node prisma/scripts/migrate-images-safe.mjs --apply-schema-cleanup",
-    "migrate:data": "node prisma/scripts/phase2-data-migration.mjs",
     "vercel-build": "prisma generate",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "backup:export": "node scripts/export-app-backup.js",
+    "backup:pg-dump": "node scripts/pg-dump-backup.js",
+    "backup:keep-alive": "node scripts/keep-alive.js"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",

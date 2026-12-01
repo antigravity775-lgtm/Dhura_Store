@@ -1,101 +1,76 @@
 /**
- * CategoryTile — عنصر فئة مدمج للتصفح
- *
- * EN: Compact category navigation tile for the /categories directory.
- *     Circular image with contain-fit for logos, name below, optional count.
- *
- * AR: عنصر فئة مدمج لدليل /categories.
- *     صورة دائرية مع contain للشعارات، الاسم بالأسفل، عدد اختياري.
+ * CategoryTile — عنصر فئة بنمط Shein (مربع مستدير + صورة + اسم)
  */
 
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { getOptimizedImageUrl } from '../utils/cloudinaryUrl';
+import { Link } from 'react-router-dom';
+import { getRawCloudinaryUrl, getResponsiveCloudinarySources } from '../utils/cloudinaryUrl';
 
-const CATEGORY_EMOJI_MAP = {
-  'هواتف': '📱',
-  'لابتوبات': '💻',
-  'إلكترونيات': '🔌',
-  'الطاقة الشمسية': '☀️',
-  'البن اليمني': '☕',
-  'ملابس': '👕',
-  'أحذية': '👟',
-  'ساعات': '⌚',
-  'مجوهرات': '💎',
-  'أثاث': '🪑',
-  'أجهزة منزلية': '🏠',
-  'سيارات': '🚗',
-  'رياضة': '⚽',
-  'كتب': '📚',
-  'ألعاب': '🎮',
-  'عطور': '🧴',
-  'صحة': '💊',
-  'طعام': '🍽️',
-  'حيوانات': '🐾',
-  'أطفال': '👶',
-};
+const TILE_WIDTHS = [240, 360, 480, 640];
 
-const DEFAULT_EMOJI = '🏷️';
-const TILE_IMAGE_WIDTH = 140;
+function getCategoryHref(category) {
+  const { name, slug } = category;
+  return slug
+    ? `/category/${encodeURIComponent(slug)}`
+    : `/category/${encodeURIComponent(name)}`;
+}
 
 function CategoryTileSkeleton() {
   return (
-    <div className="flex flex-col items-center gap-1.5 px-1 py-2">
-      <div className="w-[60px] h-[60px] sm:w-16 sm:h-16 rounded-full skeleton-shimmer" />
-      <div className="h-2.5 w-14 rounded skeleton-shimmer" />
-      <div className="h-2 w-10 rounded skeleton-shimmer" />
+    <div className="flex flex-col items-center gap-1.5 w-full">
+      <div className="w-full md:max-w-[104px] md:mx-auto aspect-square rounded-full skeleton-shimmer" />
+      <div className="h-2.5 w-[85%] rounded skeleton-shimmer" />
     </div>
   );
 }
 
 const CategoryTile = React.memo(({ category, isLoading = false }) => {
-  const navigate = useNavigate();
   const [imgError, setImgError] = useState(false);
 
   if (isLoading || !category) return <CategoryTileSkeleton />;
 
-  const { name, slug, iconUrl, _count } = category;
-  const productCount = _count?.products ?? category.productCount ?? null;
+  const { name, iconUrl } = category;
   const hasImage = iconUrl && !imgError;
-  const emoji = CATEGORY_EMOJI_MAP[name] || DEFAULT_EMOJI;
-  const href = slug ? `/category/${slug}` : `/category/${encodeURIComponent(name)}`;
+  const initial = name?.trim()?.charAt(0) || '؟';
+  const href = getCategoryHref(category);
+  const tileSources = hasImage
+    ? getResponsiveCloudinarySources(getRawCloudinaryUrl(iconUrl), { widths: TILE_WIDTHS, fallbackWidth: 360 })
+    : null;
 
   return (
-    <button
-      type="button"
-      onClick={() => navigate(href)}
-      className="category-tile group flex flex-col items-center gap-1.5 w-full px-1 py-2 rounded-xl border border-transparent hover:border-slate-200/80 dark:hover:border-slate-700 hover:bg-white/80 dark:hover:bg-slate-800/40 hover:shadow-sm transition-all duration-200 active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/50"
+    <Link
+      to={href}
+      className="group flex flex-col items-center gap-1.5 w-full min-h-[44px] rounded-lg p-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/40 active:scale-[0.98] transition-transform"
       aria-label={`تصفح قسم ${name}`}
     >
-      <div className="w-[60px] h-[60px] sm:w-16 sm:h-16 md:w-[68px] md:h-[68px] rounded-full overflow-hidden bg-bone-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/80 flex items-center justify-center p-2 group-hover:border-gold-300/80 dark:group-hover:border-gold-600/60 group-hover:shadow-md transition-all duration-200">
+      {/* gradient ring + soft glow that lifts on hover */}
+      <div className="w-full md:max-w-[104px] md:mx-auto rounded-full p-[2px] md:p-[3px] bg-gradient-to-br from-gold-300 via-gold-500 to-gold-700 shadow-[0_6px_16px_-8px_var(--color-secondary)] transition-all duration-300 group-hover:-translate-y-1 group-hover:shadow-[0_14px_24px_-10px_var(--color-secondary)] motion-reduce:transform-none">
+      <div className="w-full aspect-square rounded-full overflow-hidden bg-stone-100 dark:bg-stone-800 border-2 md:border-[3px] border-site-surface dark:border-site-surface-dark">
         {hasImage ? (
           <img
-            src={getOptimizedImageUrl(iconUrl, TILE_IMAGE_WIDTH)}
+            src={tileSources.src}
+            srcSet={tileSources.srcSet}
+            sizes="(max-width: 640px) 24vw, 120px"
             alt=""
             loading="lazy"
-            width="68"
-            height="68"
-            className="max-w-full max-h-full object-contain transition-transform duration-200 group-hover:scale-105"
+            width={240}
+            height={240}
+            decoding="async"
+            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03] motion-reduce:transform-none"
             onError={() => setImgError(true)}
           />
         ) : (
-          <span className="text-2xl sm:text-[1.65rem] select-none leading-none" aria-hidden="true">
-            {emoji}
-          </span>
+          <div className="w-full h-full flex items-center justify-center bg-stone-200 dark:bg-stone-700 text-base font-bold text-stone-600 dark:text-stone-300">
+            {initial}
+          </div>
         )}
+      </div>
       </div>
 
-      <div className="flex flex-col items-center gap-0.5 w-full min-w-0">
-        <span className="text-[11px] sm:text-xs font-semibold text-slate-800 dark:text-slate-200 text-center leading-tight line-clamp-2 w-full group-hover:text-gold-700 dark:group-hover:text-gold-400 transition-colors">
-          {name}
-        </span>
-        {productCount !== null && productCount !== undefined && (
-          <span className="text-[10px] text-slate-400 dark:text-slate-500 leading-none">
-            {productCount} منتج
-          </span>
-        )}
-      </div>
-    </button>
+      <span className="text-[10px] sm:text-[11px] md:text-[13px] md:font-bold font-semibold text-site-text dark:text-site-text-dark text-center leading-tight line-clamp-2 w-full px-0.5 group-hover:text-site-sale dark:group-hover:text-site-sale-dark transition-colors">
+        {name}
+      </span>
+    </Link>
   );
 });
 

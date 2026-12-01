@@ -1,6 +1,7 @@
 const prisma = require('../prismaClient');
 const { ValidationError, BadRequestError } = require('../middleware/errorMiddleware');
 const { uploadBuffer } = require('../utils/cloudinaryClient');
+const { stripTickerSpeedIfUnused } = require('../validations/bannerValidation');
 
 // Helper: compute effective status considering schedule/expiry
 function resolveStatus(banner) {
@@ -12,6 +13,48 @@ function resolveStatus(banner) {
     return 'archived';
   }
   return banner.status;
+}
+
+function normalizePeekProductIds(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter(Boolean).slice(0, 2);
+}
+
+async function attachPeekProducts(banners) {
+  const allIds = banners.flatMap((banner) => normalizePeekProductIds(banner.peekProductIds));
+  const uniqueIds = [...new Set(allIds)];
+  if (!uniqueIds.length) {
+    return banners.map((banner) => ({ ...banner, peekProducts: [] }));
+  }
+
+  const products = await prisma.product.findMany({
+    where: { id: { in: uniqueIds }, status: 'Active' },
+    include: {
+      images: { orderBy: { sortOrder: 'asc' }, take: 1 },
+    },
+  });
+
+  const byId = new Map(products.map((product) => {
+    const imageUrl = product.images?.[0]?.url ?? null;
+    return [String(product.id), {
+      id: product.id,
+      slug: product.slug,
+      title: product.title,
+      price: product.price != null ? Number(product.price) : null,
+      discountPrice: product.discountPrice != null ? Number(product.discountPrice) : null,
+      currency: product.currency,
+      imageUrl,
+      mainImageUrl: imageUrl,
+      image: imageUrl,
+    }];
+  }));
+
+  return banners.map((banner) => {
+    const peekProducts = normalizePeekProductIds(banner.peekProductIds)
+      .map((id) => byId.get(String(id)))
+      .filter(Boolean);
+    return { ...banner, peekProducts };
+  });
 }
 
 class BannerController {
@@ -58,7 +101,10 @@ class BannerController {
         .map((banner) => ({ ...banner, status: resolveStatus(banner) }))
         .filter((banner) => banner.status === 'active');
 
-      res.json(visible);
+      const enriched = await attachPeekProducts(visible);
+      // Public data that changes rarely: let browsers / the CDN reuse it briefly.
+      res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+      res.json(enriched);
     } catch (error) {
       throw error;
     }
@@ -116,7 +162,8 @@ class BannerController {
    */
   async createBanner(req, res) {
     try {
-      const banner = await prisma.banner.create({ data: req.body });
+      const data = stripTickerSpeedIfUnused(req.body);
+      const banner = await prisma.banner.create({ data });
       res.status(201).json(banner);
     } catch (error) {
       throw error;
@@ -137,7 +184,7 @@ class BannerController {
 
       const updated = await prisma.banner.update({
         where: { id: req.params.id },
-        data: req.body,
+        data: stripTickerSpeedIfUnused(req.body, existing.placement),
       });
 
       res.json(updated);

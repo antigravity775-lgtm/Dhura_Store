@@ -12,7 +12,7 @@ const TYPE_LABELS = { TEXT: 'نص', NUMBER: 'رقم', BOOLEAN: 'نعم/لا', SE
 const SCOPE_LABELS = { PRODUCT: 'منتج', VARIANT: 'متغير', BOTH: 'كليهما' };
 const TYPE_COLORS  = { TEXT: 'bg-blue-100 text-blue-700', NUMBER: 'bg-purple-100 text-purple-700', BOOLEAN: 'bg-green-100 text-green-700', SELECT: 'bg-amber-100 text-amber-700', MULTI_SELECT: 'bg-orange-100 text-orange-700' };
 
-const EMPTY_FORM = { name: '', type: 'TEXT', scope: 'PRODUCT', isRequired: false, isFilterable: false, isSearchable: false, sortOrder: 0, options: '' };
+const EMPTY_FORM = { name: '', type: 'TEXT', scope: 'BOTH', isRequired: false, isFilterable: false, isSearchable: false, sortOrder: 0, options: '' };
 
 // ─── AttributeForm ─────────────────────────────────────────────────────────────
 function AttributeForm({ initial, onSave, onCancel, loading }) {
@@ -50,6 +50,9 @@ function AttributeForm({ initial, onSave, onCancel, loading }) {
             className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-gold-500/40">
             {Object.entries(SCOPE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
+          <p className="mt-1 text-[10px] text-slate-400 leading-4">
+            «متغير» أو «كليهما» تظهر عند إضافة متغيرات المنتج. «منتج» فقط تظهر في مواصفات المنتج.
+          </p>
         </div>
       </div>
 

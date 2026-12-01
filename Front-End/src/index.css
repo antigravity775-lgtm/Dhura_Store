@@ -1,30 +1,85 @@
-﻿@tailwind base;
+@tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 /* ========== Base Reset & Typography / إعادة تعيين القاعدة والخطوط ========== */
 @layer base {
+  :root {
+    --color-primary: #A63B54;
+    --color-secondary: #C25D73;
+    --color-accent: #A63B54;
+    --color-background: #F8F6EF;
+    --color-surface: #FFFFFF;
+    --color-text: #232323;
+    --color-textMuted: #64748b;
+    --color-border: #E6B2BE;
+    --color-success: #22c55e;
+    --color-warning: #f59e0b;
+    --color-error: #ef4444;
+
+    /* Runtime gold palette — derived from primary/secondary for Tailwind gold-* classes */
+    --gold-500: var(--color-primary);
+    --gold-600: var(--color-primary);
+    --gold-400: var(--color-secondary);
+    --gold-700: var(--color-secondary);
+    --gold-300: color-mix(in srgb, var(--color-primary) 65%, white);
+    --gold-200: color-mix(in srgb, var(--color-primary) 35%, white);
+    --gold-100: color-mix(in srgb, var(--color-primary) 18%, white);
+    --gold-50: color-mix(in srgb, var(--color-primary) 9%, white);
+    --gold-800: color-mix(in srgb, var(--color-secondary) 75%, black);
+    --gold-900: color-mix(in srgb, var(--color-secondary) 55%, black);
+    --gold-950: color-mix(in srgb, var(--color-secondary) 40%, black);
+
+    /* Mobile bottom chrome — single source of truth.
+       --mobile-nav-h : exact height of the fixed bottom tab bar (incl. safe-area).
+       --mobile-cta-h : height of a sticky buy/checkout bar stacked above it (0 when absent).
+       Layout, the footer and sticky bars all read these so nothing is ever clipped. */
+    --mobile-nav-h: calc(3.75rem + env(safe-area-inset-bottom, 0px));
+    --mobile-cta-h: 0px;
+  }
+
   html {
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  html[dir="rtl"] {
     direction: rtl;
+  }
+
+  html[dir="ltr"] {
+    direction: ltr;
   }
 
   /* EN: Light mode base — bone background, slate-900 text
      AR: قاعدة الوضع الفاتح — خلفية أبيض عظمي، نص slate-900 */
   body {
-    @apply bg-bone text-slate-900 font-sans;
+    @apply font-sans;
+    background-color: var(--color-background, #F8F6EF);
+    color: var(--color-text, #232323);
   }
 
   /* EN: Dark mode base — slate-950 background for a premium feel (not pure black)
      AR: قاعدة الوضع الداكن — خلفية slate-950 لإحساس فاخر (ليس أسود نقي) */
   .dark body {
-    @apply bg-slate-950 text-slate-100;
+    background-color: var(--color-background-dark, #0a0a0a);
+    color: var(--color-text-on-dark, #f8fafc);
   }
 
   /* EN: Global dark mode form elements — ensures text, caret, and placeholder are visible
      AR: عناصر النماذج في الوضع الداكن — يضمن ظهور النص والمؤشر والنص التوضيحي */
+  input,
+  select,
+  textarea {
+    color: theme('colors.slate.900');
+  }
+
+  select option {
+    background-color: #ffffff;
+    color: #0f172a;
+  }
+
   .dark input,
   .dark select,
   .dark textarea {
@@ -128,11 +183,13 @@
   }
 
   .focus-ring:focus {
-    @apply outline-none ring-2 ring-gold-500/50 ring-offset-2;
+    @apply outline-none ring-2 ring-offset-2;
+    --tw-ring-color: color-mix(in srgb, var(--color-focus, var(--color-accent)) 50%, transparent);
+    --tw-ring-offset-color: var(--color-background, #F8F6EF);
   }
 
   .dark .focus-ring:focus {
-    @apply ring-offset-[#0F0F0F];
+    --tw-ring-offset-color: var(--color-background-dark, #0a0a0a);
   }
 
   .img-placeholder {
@@ -168,18 +225,18 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: theme('colors.gold.700');
+    background: var(--color-secondary, theme('colors.gold.700'));
     border-radius: 999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: theme('colors.gold.600');
+    background: var(--color-primary, theme('colors.gold.600'));
   }
 
-  /* EN: Dark mode scrollbar — Teeb Rose
-     AR: شريط تمرير الوضع الداكن — وردي طيب */
+  /* EN: Dark mode scrollbar — Teeb Gold
+     AR: شريط تمرير الوضع الداكن — ذهبي طيب */
   .dark ::-webkit-scrollbar-track {
-    background: #0F0F0F;
+    background: var(--color-background-dark, #0a0a0a);
   }
 
   .dark ::-webkit-scrollbar-thumb {
@@ -202,23 +259,54 @@
 }
 
 /* ========== Offer Belt Marquee / حزام العروض المتحرك ========== */
-@keyframes offer-belt-scroll {
+/* RTL: enter from left, exit to right — one pass then next banner */
+@keyframes offer-belt-rtl-once {
   0% {
-    transform: translateX(0);
+    transform: translateX(var(--marquee-from, -100%));
   }
 
   100% {
-    transform: translateX(-50%);
+    transform: translateX(var(--marquee-to, 100%));
   }
 }
 
 .offer-belt-track {
-  animation: offer-belt-scroll 15s linear infinite;
   will-change: transform;
 }
 
-.offer-belt-track:hover {
+.offer-belt-track--rtl-once {
+  animation-name: offer-belt-rtl-once;
+  animation-timing-function: linear;
+  animation-iteration-count: 1;
+  animation-fill-mode: forwards;
+}
+
+.offer-belt-track--rtl-once:hover {
   animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .offer-belt-track,
+  .offer-belt-track--rtl-once,
+  .offer-belt-track--reenter {
+    animation: none;
+    transform: none;
+  }
+
+  .teeb-motion-carousel,
+  .teeb-motion-carousel * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .category-belt-scroll {
+    scroll-behavior: auto;
+  }
+
+  .category-card:hover .card-shine-effect {
+    animation: none;
+  }
 }
 
 /* ========== Category Card Animations / رسوم بطاقات الأقسام ========== */
@@ -272,4 +360,26 @@
 footer {
   content-visibility: auto;
   contain-intrinsic-size: auto 400px;
+}
+
+/* WhatsApp FAB — always physical left (do not use inset-inline-* — RTL flips those) */
+.whatsapp-fab-fixed,
+#whatsapp-fab {
+  left: 16px !important;
+  right: auto !important;
+}
+
+@media (min-width: 768px) {
+  .whatsapp-fab-fixed,
+  #whatsapp-fab {
+    left: 24px !important;
+    right: auto !important;
+  }
+}
+
+
+/* Arabic letters must stay connected: any letter-spacing (tracking-*) splits them
+   and makes characters look missing. Force it off for all RTL / Arabic text. */
+[dir="rtl"], [dir="rtl"] *, :lang(ar), :lang(ar) * {
+  letter-spacing: normal !important;
 }

@@ -99,9 +99,19 @@ const AdminProductsTab = ({ openEditProductModal }) => {
   };
 
   const handleDuplicate = (product) => {
-    const { id, createdAt, updatedAt, ...clonedProduct } = product;
-    clonedProduct.title = `${clonedProduct.title} (نسخة)`;
-    openEditProductModal(clonedProduct);
+    const {
+      id,
+      createdAt,
+      updatedAt,
+      slug,
+      ...clonedProduct
+    } = product;
+    openEditProductModal({
+      ...clonedProduct,
+      title: `${clonedProduct.title || 'منتج'} (نسخة)`,
+      sku: '',
+      status: 'Draft',
+    });
   };
 
   const handleBulkStatus = async (isHidden) => {
@@ -183,6 +193,7 @@ const AdminProductsTab = ({ openEditProductModal }) => {
   const filterItems = [
     { id: 'all', label: 'الكل' },
     { id: 'active', label: 'نشط' },
+    { id: 'trending', label: 'الأكثر رواجاً' },
     { id: 'hidden', label: 'مسودة/مخفي' },
     { id: 'outofstock', label: 'نفد المخزون' },
   ];
@@ -310,7 +321,19 @@ const AdminProductsTab = ({ openEditProductModal }) => {
                         </div>
                         <div className="min-w-0">
                           <p className="font-bold text-sm text-slate-900 dark:text-white truncate">{p.title}</p>
-                          <p className="text-[10px] font-mono text-slate-400">{p.id.substring(0, 8).toUpperCase()}</p>
+                          <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                            <p className="text-[10px] font-mono text-slate-400">{p.id.substring(0, 8).toUpperCase()}</p>
+                            {p.isTrending && (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900">
+                                ترند
+                              </span>
+                            )}
+                            {p.isPromoted && (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#e6533d]/15 text-[#e6533d]">
+                                عرض
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
 

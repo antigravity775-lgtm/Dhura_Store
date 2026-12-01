@@ -24,38 +24,58 @@ function productLoc(product) {
   return `${BASE_URL}/product/${encodeURIComponent(product.slug.trim())}`;
 }
 
+/** Prefer storefront canonical: /category/{slug || name} — never UUID */
 function categoryLoc(category) {
-  const name = String(category.name || category.nameEn || '').trim();
-  if (!name) return null;
-  return `${BASE_URL}/category/${encodeURIComponent(name)}`;
+  const key = String(category.slug || category.name || category.nameEn || '').trim();
+  if (!isCanonicalSlug(key)) return null;
+  return `${BASE_URL}/category/${encodeURIComponent(key)}`;
+}
+
+function brandLoc(brand) {
+  if (!isCanonicalSlug(brand.slug)) return null;
+  return `${BASE_URL}/brand/${encodeURIComponent(brand.slug.trim())}`;
+}
+
+function scentLoc(scent) {
+  if (!isCanonicalSlug(scent.slug)) return null;
+  return `${BASE_URL}/scents/${encodeURIComponent(scent.slug.trim())}`;
+}
+
+async function fetchJson(url) {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const text = await res.text();
+    if (!text) return null;
+    return JSON.parse(text);
+  } catch (error) {
+    console.error(`Error fetching ${url}:`, error);
+    return null;
+  }
 }
 
 async function fetchProducts() {
-  try {
-    const res = await fetch(`${API_URL}/products?pageSize=1000`);
-    if (!res.ok) return [];
-    const text = await res.text();
-    if (!text) return [];
-    const data = JSON.parse(text);
-    const items = Array.isArray(data) ? data : data.items || data.products || [];
-    return items.filter((p) => p.status !== 'Hidden' && p.status !== 'Draft' && !p.isHidden);
-  } catch (error) {
-    console.error('Error fetching products:', error);
-    return [];
-  }
+  const data = await fetchJson(`${API_URL}/products?pageSize=1000`);
+  if (!data) return [];
+  const items = Array.isArray(data) ? data : data.items || data.products || [];
+  return items.filter((p) => p.status !== 'Hidden' && p.status !== 'Draft' && !p.isHidden);
 }
 
 async function fetchCategories() {
-  try {
-    const res = await fetch(`${API_URL}/categories`);
-    if (!res.ok) return [];
-    const text = await res.text();
-    if (!text) return [];
-    return JSON.parse(text);
-  } catch (error) {
-    console.error('Error fetching categories:', error);
-    return [];
-  }
+  const data = await fetchJson(`${API_URL}/categories`);
+  return Array.isArray(data) ? data : [];
+}
+
+async function fetchBrands() {
+  const data = await fetchJson(`${API_URL}/brands`);
+  return Array.isArray(data) ? data : [];
+}
+
+async function fetchScents() {
+  const data = await fetchJson(`${API_URL}/scents`);
+  if (!data) return [];
+  const items = Array.isArray(data) ? data : data.items || data.scents || [];
+  return items.filter((s) => s.isActive !== false);
 }
 
 function formatDate(date) {
@@ -75,10 +95,13 @@ async function generateSitemap() {
 
   const today = formatDate(new Date());
 
-  // 1. Static Pages — exclude auth/cart/profile/my-orders (noIndex)
+  // Align with backend seoController STATIC_PAGES
   const staticPages = [
     { url: '/', priority: 1.0, changefreq: 'daily' },
     { url: '/products', priority: 0.9, changefreq: 'daily' },
+    { url: '/categories', priority: 0.9, changefreq: 'weekly' },
+    { url: '/scents', priority: 0.8, changefreq: 'weekly' },
+    { url: '/branches', priority: 0.7, changefreq: 'monthly' },
     { url: '/about', priority: 0.7, changefreq: 'monthly' },
     { url: '/contact', priority: 0.7, changefreq: 'monthly' },
     { url: '/privacy-policy', priority: 0.5, changefreq: 'yearly' },
@@ -89,7 +112,6 @@ async function generateSitemap() {
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
 `;
 
-  // Static pages
   for (const page of staticPages) {
     sitemapXml += `  <url>
     <loc>${BASE_URL}${page.url}</loc>
@@ -100,7 +122,6 @@ async function generateSitemap() {
 `;
   }
 
-  // 2. Dynamic Categories — slug URLs only
   const categories = await fetchCategories();
   let categoryCount = 0;
   for (const category of categories) {
@@ -116,7 +137,36 @@ async function generateSitemap() {
 `;
   }
 
-  // 3. Dynamic Products — slug URLs only
+  const brands = await fetchBrands();
+  let brandCount = 0;
+  for (const brand of brands) {
+    const loc = brandLoc(brand);
+    if (!loc) continue;
+    brandCount += 1;
+    sitemapXml += `  <url>
+    <loc>${loc}</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+`;
+  }
+
+  const scents = await fetchScents();
+  let scentCount = 0;
+  for (const scent of scents) {
+    const loc = scentLoc(scent);
+    if (!loc) continue;
+    scentCount += 1;
+    sitemapXml += `  <url>
+    <loc>${loc}</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+`;
+  }
+
   const products = await fetchProducts();
   let productCount = 0;
   for (const product of products) {
@@ -131,10 +181,11 @@ async function generateSitemap() {
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>`;
 
-    if (product.mainImageUrl) {
+    const imageUrl = product.mainImageUrl || product.imageUrl;
+    if (imageUrl) {
       sitemapXml += `
     <image:image>
-      <image:loc>${escapeXml(product.mainImageUrl)}</image:loc>
+      <image:loc>${escapeXml(imageUrl)}</image:loc>
       <image:title>${escapeXml(product.title)}</image:title>
     </image:image>`;
     }
@@ -146,15 +197,42 @@ async function generateSitemap() {
 
   sitemapXml += `</urlset>`;
 
-  // Ensure public directory exists
   if (!fs.existsSync(PUBLIC_DIR)) {
     fs.mkdirSync(PUBLIC_DIR, { recursive: true });
   }
 
   fs.writeFileSync(path.join(PUBLIC_DIR, 'sitemap.xml'), sitemapXml);
-  console.log(`✅ Sitemap generated: ${staticPages.length} static + ${categoryCount} categories + ${productCount} products = ${staticPages.length + categoryCount + productCount} URLs`);
+  console.log(
+    `✅ Sitemap generated: ${staticPages.length} static + ${categoryCount} categories + ${brandCount} brands + ${scentCount} scents + ${productCount} products = ${staticPages.length + categoryCount + brandCount + scentCount + productCount} URLs`
+  );
 
-  // Generate robots.txt
+  const sitemapIndexXml = `<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <sitemap>
+    <loc>${BASE_URL}/sitemap-static.xml</loc>
+    <lastmod>${today}</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>${BASE_URL}/sitemap-categories.xml</loc>
+    <lastmod>${today}</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>${BASE_URL}/sitemap-brands.xml</loc>
+    <lastmod>${today}</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>${BASE_URL}/sitemap-scents.xml</loc>
+    <lastmod>${today}</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>${BASE_URL}/sitemap-products.xml</loc>
+    <lastmod>${today}</lastmod>
+  </sitemap>
+</sitemapindex>
+`;
+  fs.writeFileSync(path.join(PUBLIC_DIR, 'sitemap-index.xml'), sitemapIndexXml);
+  console.log('✅ sitemap-index.xml generated (public locs).');
+
   const robotsTxt = `User-agent: *
 Allow: /
 
@@ -187,9 +265,8 @@ Disallow: /my-orders
 Disallow: /cart
 Disallow: /auth
 
-# Sitemaps
+# Sitemaps — public proxied URL only (not under /api/)
 Sitemap: ${BASE_URL}/sitemap.xml
-Sitemap: ${BASE_URL}/api/seo/sitemap-index.xml
 
 # Host directive (Yandex)
 Host: ${BASE_URL}

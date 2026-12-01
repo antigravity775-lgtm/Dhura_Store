@@ -88,7 +88,7 @@ class BrandController {
         where: { brandId, status: 'Active' },
         include: {
 
-          images: { orderBy: { sortOrder: 'asc' }, take: 1 },
+          images: { orderBy: { sortOrder: 'asc' }, take: 5 },
           brand: { select: { name: true, slug: true, logoUrl: true } },
           category: { select: { name: true, slug: true } }
         },

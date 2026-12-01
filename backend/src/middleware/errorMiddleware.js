@@ -80,6 +80,21 @@ const errorHandler = (err, req, res, next) => {
     message = 'Unexpected file field';
   }
 
+  const isPrismaOrPoolError =
+    err.name === 'PrismaClientKnownRequestError'
+    || err.name === 'PrismaClientInitializationError'
+    || err.name === 'PrismaClientValidationError'
+    || (typeof message === 'string' && (
+      message.includes('Invalid `prisma')
+      || message.includes('connection pool')
+      || message.includes('PrismaClient')
+    ));
+
+  if (isPrismaOrPoolError) {
+    statusCode = 503;
+    message = 'Database is temporarily unavailable. Please try again shortly.';
+  }
+
   res.status(statusCode).json({
     success: false,
     message: message,

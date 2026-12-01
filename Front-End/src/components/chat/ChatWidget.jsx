@@ -1,4 +1,4 @@
-﻿import React, { useState, useRef, useEffect, Suspense } from 'react';
+import React, { useState, useRef, useEffect, Suspense } from 'react';
 import { MessageCircle, X, Send, Bot, User, Loader2 } from 'lucide-react';
 import { chatService } from '../../services/chatService';
 
@@ -103,7 +103,7 @@ export const ChatWidget = () => {
     <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end">
       {/* Chat Window */}
       {isOpen && (
-        <div className="mb-4 w-[350px] max-w-[calc(100vw-3rem)] h-[500px] max-h-[80vh] bg-white dark:bg-[#1A1510] border border-slate-200 dark:border-gold-900 rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300 transform origin-bottom-right">
+        <div className="mb-4 w-[350px] max-w-[calc(100vw-3rem)] h-[500px] max-h-[80vh] bg-white dark:bg-[#1A0A0A] border border-slate-200 dark:border-gold-900 rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300 transform origin-bottom-right">
           
           {/* Header */}
           <div className="bg-gradient-to-r from-gold-600 to-gold-500 p-4 flex items-center justify-between text-white">
@@ -147,7 +147,7 @@ export const ChatWidget = () => {
                   <div 
                     className={`p-3 rounded-2xl text-sm leading-relaxed ${
                       isAssistant 
-                        ? 'bg-white dark:bg-[#231D14] border border-gold-100 dark:border-gold-900 text-slate-700 dark:text-gold-100 rounded-tl-none shadow-sm prose prose-sm dark:prose-invert max-w-none prose-p:leading-snug prose-ul:my-1 prose-li:my-0' 
+                        ? 'bg-white dark:bg-[#1F0D11] border border-gold-100 dark:border-gold-900 text-slate-700 dark:text-gold-100 rounded-tl-none shadow-sm prose prose-sm dark:prose-invert max-w-none prose-p:leading-snug prose-ul:my-1 prose-li:my-0' 
                         : 'bg-gradient-to-br from-gold-500 to-gold-600 text-white rounded-tr-none shadow-md'
                     }`}
                   >
@@ -167,7 +167,7 @@ export const ChatWidget = () => {
                   <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 bg-gold-100 text-gold-600 dark:bg-gold-900/60 dark:text-gold-300">
                     <Bot className="w-4 h-4" />
                   </div>
-                  <div className="p-3 rounded-2xl text-sm bg-white dark:bg-[#231D14] border border-gold-100 dark:border-gold-900 text-slate-700 dark:text-gold-100 rounded-tl-none shadow-sm flex items-center gap-2">
+                  <div className="p-3 rounded-2xl text-sm bg-white dark:bg-[#1F0D11] border border-gold-100 dark:border-gold-900 text-slate-700 dark:text-gold-100 rounded-tl-none shadow-sm flex items-center gap-2">
                     <Loader2 className="w-4 h-4 animate-spin text-gold-500" />
                     <span className="text-slate-500 dark:text-gold-400">جاري التفكير...</span>
                   </div>
@@ -178,7 +178,7 @@ export const ChatWidget = () => {
           </div>
 
           {/* Input Area */}
-          <div className="p-3 bg-white dark:bg-[#1A1510] border-t border-slate-100 dark:border-gold-900">
+          <div className="p-3 bg-white dark:bg-[#1A0A0A] border-t border-slate-100 dark:border-gold-900">
             <form onSubmit={handleSend} className="relative flex items-center">
               <input
                 type="text"
@@ -207,7 +207,7 @@ export const ChatWidget = () => {
         onClick={() => setIsOpen(!isOpen)}
         className={`w-14 h-14 rounded-full flex items-center justify-center shadow-xl shadow-gold-600/30 transition-transform hover:scale-105 active:scale-95 focus:outline-none focus:ring-4 focus:ring-gold-500/30 ${
           isOpen
-            ? 'bg-[#231D14] text-gold-300 dark:bg-gold-950 border border-gold-800'
+            ? 'bg-[#1F0D11] text-gold-300 dark:bg-gold-950 border border-gold-800'
             : 'bg-gradient-to-br from-gold-400 to-gold-600 text-white hover:from-gold-300 hover:to-gold-500'
         }`}
         aria-label={isOpen ? "Close chat" : "Open chat"}

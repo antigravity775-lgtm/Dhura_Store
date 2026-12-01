@@ -5,12 +5,14 @@
  */
 
 import React from 'react';
+import { getBannerResponsiveSources } from '../../../utils/cloudinaryUrl';
 
 const PLACEMENT_RATIOS = {
-  hero: 'aspect-[16/9] sm:aspect-[21/9] lg:aspect-[3/1] min-h-[320px]',
-  promo_home: 'aspect-[2/1] sm:aspect-[4/1]',
+  hero: 'aspect-[4/5] sm:aspect-[16/9] lg:aspect-[21/8] min-h-[280px] sm:min-h-[240px]',
+  promo_home: 'aspect-[2.2/1] sm:aspect-[3.5/1]',
+  ticker: 'min-h-[40px]',
   announcement: 'min-h-[40px]',
-  category: 'aspect-[2/1] sm:aspect-[3/1]',
+  category: 'aspect-[4/5] sm:aspect-[3/4]',
   product: 'aspect-[2/1] sm:aspect-[3/1]',
   sidebar: 'aspect-[9/16] max-h-[420px]',
   footer: 'aspect-[2/1] sm:aspect-[5/1]',
@@ -29,6 +31,7 @@ export default function BannerPreview({
   placement: placementProp,
   isMobile = false,
   rounded = true,
+  imagePriority = false,
 }) {
   if (!banner) return null;
 
@@ -49,8 +52,12 @@ export default function BannerPreview({
   const ratioClass = compact ? 'aspect-[16/5]' : (PLACEMENT_RATIOS[resolvedPlacement] || 'aspect-[4/1]');
   const alignClass = ALIGN_CLASSES[textAlign] || ALIGN_CLASSES.right;
   const overlayAlpha = Math.round((overlayOpacity / 100) * 255).toString(16).padStart(2, '0');
-  const displayImage = isMobile && mobileImageUrl ? mobileImageUrl : imageUrl;
-  const isAnnouncement = resolvedPlacement === 'announcement';
+  const displayImageRaw = isMobile && mobileImageUrl ? mobileImageUrl : imageUrl;
+  const displayImageSources = getBannerResponsiveSources(displayImageRaw, {
+    placement: resolvedPlacement === 'hero' ? 'hero' : resolvedPlacement,
+    isMobile,
+  });
+  const isAnnouncement = resolvedPlacement === 'announcement' || resolvedPlacement === 'ticker';
 
   if (isAnnouncement && !compact) {
     return null;
@@ -61,17 +68,21 @@ export default function BannerPreview({
       className={`relative w-full ${ratioClass} ${rounded ? 'rounded-2xl' : ''} overflow-hidden flex flex-col justify-end select-none`}
       style={{ background: bgColor || '#1A0A0A' }}
     >
-      {displayImage && (
+      {displayImageSources.src && (
         <img
-          src={displayImage}
+          src={displayImageSources.src}
+          srcSet={displayImageSources.srcSet}
+          sizes={displayImageSources.sizes}
           alt={title || 'بانر ترويجي'}
           className="absolute inset-0 w-full h-full object-cover"
           draggable={false}
-          loading="lazy"
+          loading={imagePriority ? 'eager' : 'lazy'}
+          decoding="async"
+          fetchpriority={imagePriority ? 'high' : 'auto'}
         />
       )}
 
-      {overlayOpacity > 0 && displayImage && (
+      {overlayOpacity > 0 && displayImageSources.src && (
         <div
           className="absolute inset-0"
           style={{ backgroundColor: `#000000${overlayAlpha}` }}

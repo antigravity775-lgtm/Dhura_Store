@@ -9,7 +9,6 @@ import {
   Download,
   Loader2,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import {
   AdminToolbar,
   AdminSearch,
@@ -21,7 +20,7 @@ import {
   OptionPicker,
 } from './AdminUI';
 
-const AdminUsersTab = ({ users, usersLoading, handleBlockUser, handleChangeRole, handleDeleteUser }) => {
+const AdminUsersTab = ({ users, usersLoading, handleBlockUser, handleChangeRole, handleDeleteUser, currentUserId }) => {
   const [searchQuery, setSearchQuery] = useState("");
 
   const filteredUsers = React.useMemo(() => {
@@ -33,8 +32,10 @@ const AdminUsersTab = ({ users, usersLoading, handleBlockUser, handleChangeRole,
     );
   }, [users, searchQuery]);
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (filteredUsers.length === 0) return;
+
+    const XLSX = await import('xlsx');
     
     const exportData = filteredUsers.map(user => ({
       'المعرف': user.id,
@@ -123,9 +124,23 @@ const AdminUsersTab = ({ users, usersLoading, handleBlockUser, handleChangeRole,
                     <button type="button" onClick={() => handleBlockUser(u.id)} className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl transition-colors ${u.isBlocked ? 'text-emerald-600 bg-emerald-500/10' : 'text-orange-600 bg-orange-500/10'}`}>
                       {u.isBlocked ? <><ShieldCheck className="w-3.5 h-3.5" /> فك الحظر</> : <><ShieldBan className="w-3.5 h-3.5" /> حظر</>}
                     </button>
-                    <button type="button" onClick={() => handleDeleteUser(u.id)} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-xl transition-all">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {currentUserId && u.id === currentUserId ? (
+                      <span
+                        className="p-2 text-slate-300 dark:text-slate-600 cursor-not-allowed rounded-xl"
+                        title="استخدم إعدادات الحساب لحذف حسابك"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteUser(u.id)}
+                        className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-xl transition-all"
+                        title="حذف الحساب"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </AdminCard>

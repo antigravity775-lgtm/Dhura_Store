@@ -1,100 +1,61 @@
-const path = require('path');
-const fs = require('fs');
-const prisma = require('../prismaClient');
-
-// Store exchange rates in a simple JSON file (no DB migration needed)
-// Use /tmp on Vercel (read-only filesystem) or local data folder otherwise
-const RATES_FILE = process.env.VERCEL ? '/tmp/exchange-rates.json' : path.join(__dirname, '../../data/exchange-rates.json');
-
-function ensureDataDir() {
-  const dir = path.dirname(RATES_FILE);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-}
-
-function readRates() {
-  ensureDataDir();
-  if (!fs.existsSync(RATES_FILE)) {
-    // Default rates
-    const defaults = { USD_to_YER_Sanaa: 550, USD_to_YER_Aden: 1700 };
-    fs.writeFileSync(RATES_FILE, JSON.stringify(defaults, null, 2));
-    return defaults;
-  }
-  return JSON.parse(fs.readFileSync(RATES_FILE, 'utf8'));
-}
-
-function writeRates(rates) {
-  ensureDataDir();
-  fs.writeFileSync(RATES_FILE, JSON.stringify(rates, null, 2));
-}
+const siteConfigService = require('../services/siteConfigService');
+const exchangeRatesService = require('../services/exchangeRatesService');
 
 class SystemSettingsController {
-  /**
-   * GET /api/SystemSettings/exchange-rates
-   */
-  getExchangeRates(req, res) {
+  async getExchangeRates(req, res) {
     try {
-      const rates = readRates();
+      const rates = await exchangeRatesService.getExchangeRates();
       res.json(rates);
     } catch (error) {
       throw error;
     }
   }
 
-  /**
-   * PUT /api/SystemSettings/exchange-rates
-   */
-  updateExchangeRates(req, res) {
+  async updateExchangeRates(req, res) {
     try {
-      const { USD_to_YER_Sanaa, USD_to_YER_Aden } = req.body;
+      const { USD_to_YER_Sanaa, USD_to_YER_Aden, USD_to_SAR } = req.body;
 
-      if (!USD_to_YER_Sanaa || !USD_to_YER_Aden) {
+      if (USD_to_YER_Sanaa == null || USD_to_YER_Aden == null) {
         res.status(400);
         throw new Error('Both USD_to_YER_Sanaa and USD_to_YER_Aden are required');
       }
 
-      const rates = {
-        USD_to_YER_Sanaa: parseFloat(USD_to_YER_Sanaa),
-        USD_to_YER_Aden: parseFloat(USD_to_YER_Aden)
-      };
+      const sanaa = parseFloat(USD_to_YER_Sanaa);
+      const aden = parseFloat(USD_to_YER_Aden);
+      const sar = USD_to_SAR != null && USD_to_SAR !== ''
+        ? parseFloat(USD_to_SAR)
+        : exchangeRatesService.DEFAULT_RATES.USD_to_SAR;
 
-      writeRates(rates);
+      if (![sanaa, aden, sar].every((n) => Number.isFinite(n) && n > 0)) {
+        res.status(400);
+        throw new Error('Exchange rates must be positive numbers');
+      }
+
+      await exchangeRatesService.updateExchangeRates({
+        USD_to_YER_Sanaa: sanaa,
+        USD_to_YER_Aden: aden,
+        USD_to_SAR: sar,
+      });
       res.status(204).send();
     } catch (error) {
       throw error;
     }
   }
 
-  /**
-   * GET /api/SystemSettings/store-info
-   */
+  /** GET /api/SystemSettings/store-info — backward compatible */
   async getStoreInfo(req, res) {
     try {
-      let info = await prisma.systemSetting.findUnique({ where: { id: 'global' } });
-      if (!info) {
-        // Create default if not exists
-        info = await prisma.systemSetting.create({
-          data: { id: 'global' }
-        });
-      }
+      const info = await siteConfigService.getStoreInfoLegacy();
       res.json(info);
     } catch (error) {
       throw error;
     }
   }
 
-  /**
-   * PUT /api/SystemSettings/store-info
-   */
+  /** PUT /api/SystemSettings/store-info — backward compatible */
   async updateStoreInfo(req, res) {
     try {
-      const { aboutUsText, contactEmail, contactPhone, facebookUrl, twitterUrl, whatsappUrl, instagramUrl, tiktokUrl, shippingOfferText, seoTitle, seoDescription } = req.body;
-      
-      const updatedInfo = await prisma.systemSetting.upsert({
-        where: { id: 'global' },
-        update: { aboutUsText, contactEmail, contactPhone, facebookUrl, twitterUrl, whatsappUrl, instagramUrl, tiktokUrl, shippingOfferText, seoTitle, seoDescription },
-        create: { id: 'global', aboutUsText, contactEmail, contactPhone, facebookUrl, twitterUrl, whatsappUrl, instagramUrl, tiktokUrl, shippingOfferText, seoTitle, seoDescription }
-      });
-      
+      const updatedInfo = await siteConfigService.updateStoreInfoLegacy(req.body);
       res.json(updatedInfo);
     } catch (error) {
       throw error;

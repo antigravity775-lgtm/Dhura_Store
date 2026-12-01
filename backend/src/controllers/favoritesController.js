@@ -14,7 +14,7 @@ class FavoritesController {
         product: {
           include: {
             category: true,
-            images: { orderBy: { sortOrder: 'asc' }, take: 1 },
+            images: { orderBy: { sortOrder: 'asc' }, take: 5 },
           },
         },
       },
@@ -29,8 +29,13 @@ class FavoritesController {
       price: Number(f.product.price),
       discountPrice: f.product.discountPrice ? Number(f.product.discountPrice) : null,
       currency: f.product.currency,
-      // imageUrl: new field using ProductImage
       imageUrl: f.product.images?.[0]?.url ?? null,
+      images: (f.product.images || []).map((img) => ({
+        id: img.id,
+        url: img.url,
+        isPrimary: img.isPrimary,
+        sortOrder: img.sortOrder,
+      })),
       categoryName: f.product.category?.name || null,
       isPromoted: f.product.isPromoted,
       promotionLabel: f.product.promotionLabel,

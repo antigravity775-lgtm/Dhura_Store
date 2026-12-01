@@ -17,10 +17,13 @@ class ProductController {
         maxPriceUsd: req.query.maxPriceUsd ? parseFloat(req.query.maxPriceUsd) : undefined,
         condition: req.query.condition ? parseInt(req.query.condition) : undefined,
         specialOffers: req.query.specialOffers === 'true',
+        trending: req.query.trending === 'true',
         search: req.query.search,
         categoryName: req.query.categoryName,
         categoryId: req.query.categoryId,
         brandId: req.query.brandId,
+        scentId: req.query.scentId,
+        scentSlug: req.query.scentSlug,
         // Attribute filters: ?attr[slug]=value  (e.g. ?attr[gender]=Men)
         attributes: req.query.attr || undefined,
       };
@@ -35,6 +38,24 @@ class ProductController {
     } catch (error) {
       throw error;
     }
+  }
+
+  /**
+   * Everything the home page rails need in ONE round trip.
+   * GET /api/products/home-feed?sectionSize=8&catalogSize=32
+   */
+  async getHomeFeed(req, res) {
+    const clamp = (v, def, max) => Math.min(Math.max(parseInt(v) || def, 1), max);
+    const sectionSize = clamp(req.query.sectionSize, 8, 24);
+    const catalogSize = clamp(req.query.catalogSize, 32, 60);
+
+    const [offers, trending, catalog] = await Promise.all([
+      this.productService.getProducts({ specialOffers: true }, { pageNumber: 1, pageSize: sectionSize }),
+      this.productService.getProducts({ trending: true }, { pageNumber: 1, pageSize: sectionSize }),
+      this.productService.getProducts({}, { pageNumber: 1, pageSize: catalogSize }),
+    ]);
+
+    res.json({ offers, trending, catalog });
   }
 
   /**
@@ -95,10 +116,12 @@ class ProductController {
    */
   async createProduct(req, res) {
     try {
-      // Validate required fields
+      // Joi middleware already validates required fields; this guard only catches
+      // truly absent values (0 is valid for stockQuantity).
       const requiredFields = ['title', 'description', 'price', 'currency', 'condition', 'stockQuantity', 'categoryId'];
       for (const field of requiredFields) {
-        if (!req.body[field]) {
+        const value = req.body[field];
+        if (value === undefined || value === null || value === '') {
           throw new ValidationError(`${field} is required`);
         }
       }

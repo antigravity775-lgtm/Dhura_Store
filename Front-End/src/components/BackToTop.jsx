@@ -1,8 +1,13 @@
 import React, { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowUp } from 'lucide-react';
+import { useIsMobile } from './banners/bannerUtils';
 
 const BackToTop = React.memo(() => {
+  const { pathname } = useLocation();
+  const isMobile = useIsMobile();
+  const isProductPage = pathname.startsWith('/product/');
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -10,6 +15,10 @@ const BackToTop = React.memo(() => {
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
+
+  if (isProductPage && isMobile) {
+    return null;
+  }
 
   return (
     <AnimatePresence>

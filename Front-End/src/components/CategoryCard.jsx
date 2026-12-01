@@ -1,4 +1,4 @@
-﻿/**
+/**
  * CategoryCard — بطاقة القسم (مُعاد تصميمها)
  *
  * EN: Full-bleed image card. The category image fills the entire card.
@@ -12,7 +12,7 @@
 
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getOptimizedImageUrl, IMAGE_WIDTHS } from '../utils/cloudinaryUrl';
+import { getResponsiveCloudinarySources, IMAGE_WIDTHS } from '../utils/cloudinaryUrl';
 
 // ─── Fallback Emojis ───
 const CATEGORY_EMOJI_MAP = {
@@ -83,9 +83,14 @@ const CategoryCard = React.memo(({ category, isLoading = false }) => {
   const hasImage = iconUrl && !imgError;
   const emoji = CATEGORY_EMOJI_MAP[name] || DEFAULT_EMOJI;
   const [gradFrom, gradTo] = getGradientForName(name);
+  const cardSources = hasImage
+    ? getResponsiveCloudinarySources(iconUrl, { widths: [480, 720, 960], fallbackWidth: IMAGE_WIDTHS.CATEGORY_CARD })
+    : null;
 
   // Use slug if available, fall back to encoded name for backward compat
-  const categoryHref = slug ? `/category/${slug}` : `/category/${encodeURIComponent(name)}`;
+  const categoryHref = slug
+    ? `/category/${encodeURIComponent(slug)}`
+    : `/category/${encodeURIComponent(name)}`;
 
   return (
     <button
@@ -101,11 +106,14 @@ const CategoryCard = React.memo(({ category, isLoading = false }) => {
             <div className="absolute inset-0 skeleton-shimmer" />
           )}
           <img
-            src={getOptimizedImageUrl(iconUrl, IMAGE_WIDTHS.CATEGORY_CARD)}
+            src={cardSources.src}
+            srcSet={cardSources.srcSet}
+            sizes="(max-width: 640px) 48vw, (max-width: 1024px) 33vw, 25vw"
             alt={name}
             loading="lazy"
-            width="300"
-            height="176"
+            decoding="async"
+            width="480"
+            height="352"
             className={`absolute inset-0 w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-110 ${imgLoaded ? 'opacity-100' : 'opacity-0'}`}
             onLoad={() => setImgLoaded(true)}
             onError={() => setImgError(true)}

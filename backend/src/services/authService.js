@@ -44,6 +44,7 @@ class AuthService {
       city: user.city,
       address: user.address,
       locationUrl: user.locationUrl,
+      preferredLanguage: user.preferredLanguage,
       accessToken: tokenPair.accessToken,
       refreshToken: tokenPair.refreshToken,
       expiresIn: tokenPair.expiresIn
@@ -57,11 +58,12 @@ class AuthService {
    * @returns {Promise<Object>} Auth response with user info and tokens
    */
   async register(userData, metadata = {}) {
-    const { fullName, phoneNumber, password, city, address, locationUrl } = userData;
+    const { fullName, phoneNumber, password, city, address, locationUrl, preferredLanguage } = userData;
     const email = `${phoneNumber}@6eeb.com`;
 
     const existingUser = await prisma.user.findFirst({
       where: {
+        deletedAt: null,
         OR: [
           { email },
           { phoneNumber }
@@ -82,8 +84,9 @@ class AuthService {
         email,
         passwordHash,
         city,
-        address: address?.trim() || null,
-        locationUrl: locationUrl?.trim() || null,
+        address,
+        locationUrl: locationUrl || null,
+        preferredLanguage: preferredLanguage === 'en' ? 'en' : 'ar',
         role: 'Buyer'
       }
     });
@@ -106,7 +109,7 @@ class AuthService {
       throw new UnauthorizedError('رقم الهاتف أو كلمة المرور غير صحيحة');
     }
 
-    if (user.isBlocked) {
+    if (user.isBlocked || user.deletedAt) {
       throw new UnauthorizedError('تم حظر حسابك. يرجى التواصل مع الدعم.');
     }
 
@@ -140,7 +143,7 @@ class AuthService {
       throw new UnauthorizedError('Invalid or expired refresh token');
     }
 
-    if (stored.user.isBlocked) {
+    if (stored.user.isBlocked || stored.user.deletedAt) {
       await this.revokeAllUserTokens(stored.userId);
       throw new UnauthorizedError('تم حظر حسابك. يرجى التواصل مع الدعم.');
     }
@@ -198,14 +201,16 @@ class AuthService {
         city: true,
         address: true,
         locationUrl: true,
+        preferredLanguage: true,
         isVerified: true,
         isBlocked: true,
+        deletedAt: true,
         createdAt: true,
         updatedAt: true
       }
     });
 
-    if (!user) {
+    if (!user || user.deletedAt) {
       throw new Error('User not found');
     }
     return user;
@@ -232,6 +237,7 @@ class AuthService {
         city: true,
         address: true,
         locationUrl: true,
+        preferredLanguage: true,
         isVerified: true,
         isBlocked: true,
         createdAt: true,

@@ -1,32 +1,19 @@
 /**
- * HeroSection — قسم الهيرو مع عرض دوّار للبانرات
+ * HeroSection — بانر رئيسي بنمط Shein (نص + زر + بطاقات منتجات)
  */
 
-import React, { useEffect, useCallback, useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useCallback, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Sparkles } from 'lucide-react';
-import useSWR from 'swr';
+import { useBanners } from '../hooks/useBanners';
 import * as api from '../services/api';
 import { useIsMobile, filterVisibleBanners } from './banners/bannerUtils';
 import { useBannerCarousel } from './banners/useBannerCarousel';
+import { getBannerResponsiveSources, getOptimizedImageUrl } from '../utils/cloudinaryUrl';
+import { useFormatDisplayPrice } from '../context/CurrencyContext';
+import { mapStorefrontProduct } from '../utils/mapStorefrontProduct';
 
-const AUTO_PLAY_MS = 5500;
-
-const containerVariants = {
-  hidden: { opacity: 0, y: 12 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: { duration: 0.45, ease: 'easeOut', staggerChildren: 0.1 },
-  },
-};
-
-const itemVariants = {
-  hidden: { opacity: 0, y: 10 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } },
-};
-
+const AUTO_PLAY_MS = 5000;
 const SESSION_KEY = 'teeb_hero_impression';
 
 function getHeroTrackedSet() {
@@ -42,63 +29,34 @@ function markHeroTracked(id) {
   } catch { /* ignore */ }
 }
 
-function getAlignClasses(textAlign) {
-  switch (textAlign) {
-    case 'left':
-      return { text: 'text-left', items: 'items-end', textGradient: 'bg-gradient-to-r from-gold-400 to-gold-200' };
-    case 'center':
-      return { text: 'text-center', items: 'items-center', textGradient: 'bg-gradient-to-r from-gold-400 via-gold-200 to-gold-400' };
-    default:
-      return { text: 'text-right', items: 'items-start', textGradient: 'bg-gradient-to-l from-gold-400 to-gold-200' };
-  }
-}
+function HeroPeekCard({ product }) {
+  const formatPrice = useFormatDisplayPrice();
+  const image = product.image || product.mainImageUrl || product.imageUrl;
+  if (!image) return null;
 
-function HeroSlideContent({ banner, shouldAnimate }) {
-  const headlineParts = banner.title ? banner.title.split('\n') : [];
-  const titleLine1 = headlineParts[0] || '';
-  const titleLine2 = headlineParts.slice(1).join(' ');
-  const align = getAlignClasses(banner.textAlign);
+  const price = product.discountPrice ?? product.price;
+  const href = `/product/${product.slug || product.id}`;
 
   return (
-    <motion.div
-      className={`flex-1 flex flex-col ${align.items} ${align.text} relative z-10 w-full`}
-      variants={containerVariants}
-      initial="hidden"
-      animate={shouldAnimate ? 'visible' : 'hidden'}
+    <Link
+      to={href}
+      className="block w-[64px] sm:w-[80px] shrink-0 bg-white rounded-lg overflow-hidden shadow-lg ring-1 ring-black/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+      onClick={(e) => e.stopPropagation()}
     >
-      {banner.subtitle && (
-        <motion.div
-          variants={itemVariants}
-          className="inline-flex items-center gap-2 bg-gold-500/15 border border-gold-500/30 rounded-full px-3 py-1 mb-3 backdrop-blur-sm"
-        >
-          <Sparkles className="w-3.5 h-3.5 text-gold-400" />
-          <span className="text-xs sm:text-sm font-bold text-gold-300">{banner.subtitle}</span>
-        </motion.div>
-      )}
-
-      {(titleLine1 || titleLine2) && (
-        <motion.h1
-          variants={itemVariants}
-          className="text-xl sm:text-2xl lg:text-3xl font-black text-white leading-tight tracking-tight mb-2 drop-shadow-lg"
-        >
-          {titleLine1}
-          {titleLine2 && (
-            <span className={`block text-transparent bg-clip-text ${align.textGradient}`}>
-              {titleLine2}
-            </span>
-          )}
-        </motion.h1>
-      )}
-
-      {banner.description && (
-        <motion.p
-          variants={itemVariants}
-          className={`text-sm sm:text-base text-slate-200 max-w-lg leading-relaxed drop-shadow-md font-medium ${banner.textAlign === 'center' ? 'mx-auto' : ''}`}
-        >
-          {banner.description}
-        </motion.p>
-      )}
-    </motion.div>
+      <div className="aspect-[3/4] bg-stone-100">
+        {image ? (
+          <img
+            src={getOptimizedImageUrl(image, 200)}
+            alt=""
+            className="w-full h-full object-cover"
+            loading="lazy"
+          />
+        ) : null}
+      </div>
+      <p className="text-[10px] font-extrabold text-stone-900 text-center py-1 px-0.5 leading-none">
+        {formatPrice(price, product.currency)}
+      </p>
+    </Link>
   );
 }
 
@@ -106,35 +64,55 @@ const HeroSection = React.memo(() => {
   const navigate = useNavigate();
   const isMobile = useIsMobile();
 
-  const { data: banners, isLoading } = useSWR(
-    'banners-hero',
-    () => api.getBanners('hero'),
-    { revalidateOnFocus: false, dedupingInterval: 10000 }
-  );
+  const { banners, isLoading } = useBanners('hero');
+
+  // Don't rotate (and re-render) the hero while it is scrolled out of view.
+  const sectionRef = useRef(null);
+  const [inView, setInView] = useState(true);
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return undefined;
+    const io = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), { threshold: 0.1 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [isLoading, banners]);
 
   const visibleBanners = useMemo(
     () => filterVisibleBanners(banners, isMobile),
-    [banners, isMobile]
+    [banners, isMobile],
   );
 
   const { index: currentIndex, goTo, hasMultiple, swipeHandlers } = useBannerCarousel({
     itemCount: visibleBanners.length,
     autoPlayMs: AUTO_PLAY_MS,
+    paused: !inView,
   });
 
   const banner = visibleBanners[currentIndex] ?? null;
+  const peek = useMemo(() => {
+    if (!banner) return [];
 
-  const [shouldAnimateHero, setShouldAnimateHero] = useState(
-    () => sessionStorage.getItem('teeb_intro_seen') === 'true'
-  );
+    const ids = banner.peekProductIds;
+    if (!Array.isArray(ids) || ids.length === 0) return [];
 
+    return (banner.peekProducts || [])
+      .slice(0, 2)
+      .map(mapStorefrontProduct)
+      .filter((p) => Boolean(p.image || p.imageUrl || p.mainImageUrl));
+  }, [banner]);
+
+  // Warm the next slide's image so the crossfade never waits on the network.
   useEffect(() => {
-    if (!shouldAnimateHero) {
-      const handleMoving = () => setShouldAnimateHero(true);
-      window.addEventListener('teebLogoMoving', handleMoving);
-      return () => window.removeEventListener('teebLogoMoving', handleMoving);
+    if (visibleBanners.length < 2) return;
+    const next = visibleBanners[(currentIndex + 1) % visibleBanners.length];
+    const raw = isMobile && next?.mobileImageUrl ? next.mobileImageUrl : next?.imageUrl;
+    const { src } = getBannerResponsiveSources(raw, { placement: 'hero', isMobile });
+    if (src) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = src;
     }
-  }, [shouldAnimateHero]);
+  }, [visibleBanners, currentIndex, isMobile]);
 
   useEffect(() => {
     if (!banner) return;
@@ -144,98 +122,127 @@ const HeroSection = React.memo(() => {
     api.trackBannerEvent(banner.id, 'impression').catch(() => {});
   }, [banner?.id]);
 
-  const handleCtaClick = useCallback(() => {
-    if (!banner) return;
-    api.trackBannerEvent(banner.id, 'click').catch(() => {});
-    if (banner.ctaUrl) {
-      window.open(banner.ctaUrl, '_blank', 'noopener,noreferrer');
-    } else {
-      navigate('/products');
+  const handleCta = useCallback(() => {
+    if (banner) {
+      api.trackBannerEvent(banner.id, 'click').catch(() => {});
+      if (banner.ctaUrl) {
+        window.open(banner.ctaUrl, '_blank', 'noopener,noreferrer');
+        return;
+      }
     }
+    navigate('/products?promoted=true');
   }, [banner, navigate]);
 
   if (isLoading) {
     return (
-      <section className="relative w-full overflow-hidden min-h-[320px] sm:min-h-[360px] lg:min-h-[400px] bg-slate-200 dark:bg-slate-900 animate-pulse" aria-hidden="true">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 h-full flex items-center">
-          <div className="w-full max-w-lg space-y-4">
-            <div className="h-6 bg-slate-300 dark:bg-slate-800 rounded-full w-1/3" />
-            <div className="h-12 bg-slate-300 dark:bg-slate-800 rounded-xl w-3/4" />
-            <div className="h-4 bg-slate-300 dark:bg-slate-800 rounded-full w-1/2" />
-          </div>
-        </div>
-      </section>
+      <section
+        className="relative w-full overflow-hidden min-h-[240px] sm:min-h-[300px] lg:min-h-[360px] bg-stone-200/50 dark:bg-stone-800 animate-pulse"
+        aria-hidden="true"
+      />
     );
   }
 
   if (!banner) return null;
 
-  const bgImage = isMobile && banner.mobileImageUrl ? banner.mobileImageUrl : banner.imageUrl;
-  const bgColor = banner.bgColor || 'transparent';
-  const overlayAlpha = Math.round((banner.overlayOpacity / 100) * 255).toString(16).padStart(2, '0');
+  const activeBanner = banner;
+
+  const bgImageRaw = isMobile && activeBanner.mobileImageUrl ? activeBanner.mobileImageUrl : activeBanner.imageUrl;
+  const bgImageSources = getBannerResponsiveSources(bgImageRaw, { placement: 'hero', isMobile });
+  const bgColor = activeBanner.bgColor || '#c45c26';
+  const hasImage = Boolean(bgImageSources.src);
+  const overlayAlpha = Math.round(((activeBanner.overlayOpacity ?? 30) / 100) * 255).toString(16).padStart(2, '0');
   const overlayColor = `#000000${overlayAlpha}`;
+  const titleLines = activeBanner.title ? activeBanner.title.split('\n') : [];
+  const headline = titleLines[0] || '';
+  const subheadline = titleLines.slice(1).join(' ') || activeBanner.description || '';
+  const hasTextContent = Boolean(activeBanner.subtitle || headline || subheadline);
+  const showCta = Boolean(activeBanner.ctaText || activeBanner.ctaUrl);
+  const ctaLabel = activeBanner.ctaText || 'تسوق الآن';
 
   return (
     <section
-      className="relative z-0 w-full overflow-hidden min-h-[320px] sm:min-h-[360px] lg:min-h-[400px] flex flex-col justify-end touch-pan-y select-none cursor-grab active:cursor-grabbing"
-      style={{ backgroundColor: bgColor !== 'transparent' ? bgColor : undefined }}
+      ref={sectionRef}
+      className="relative z-0 w-full overflow-hidden min-h-[240px] sm:min-h-[300px] lg:min-h-[360px] touch-pan-y select-none"
+      style={{ backgroundColor: bgColor }}
       aria-roledescription="carousel"
       aria-label="بانرات العروض الرئيسية"
       {...swipeHandlers}
     >
-      <AnimatePresence mode="wait" initial={false}>
+      <AnimatePresence initial={false}>
         <motion.div
-          key={banner.id}
-          className="absolute inset-0"
-          initial={{ opacity: 0, x: isMobile ? 30 : 50 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: isMobile ? -30 : -50 }}
-          transition={{ duration: 0.5, ease: 'easeInOut' }}
+          key={activeBanner.id}
+          className="absolute inset-0 teeb-motion-carousel"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.45 }}
         >
-          {bgImage && (
-            <div className="absolute inset-0 overflow-hidden">
-              <img
-                src={bgImage}
-                alt={banner.title || 'بانر ترويجي'}
-                className="w-full h-full object-cover object-[center_10%] md:object-center"
-                fetchPriority={currentIndex === 0 ? 'high' : 'auto'}
-              />
-              <div className="absolute inset-0 pointer-events-none" style={{ backgroundColor: overlayColor }} />
-              <div
-                className={`absolute inset-0 pointer-events-none bg-gradient-to-t ${
-                  banner.textAlign === 'center' ? 'from-black/80 via-black/30' : 'from-black/60'
-                } to-transparent`}
-              />
-            </div>
+          {hasImage ? (
+            <img
+              src={bgImageSources.src}
+              srcSet={bgImageSources.srcSet}
+              sizes={bgImageSources.sizes}
+              alt=""
+              className="w-full h-full min-h-[240px] sm:min-h-[300px] lg:min-h-[360px] object-cover object-[center_10%] md:object-center"
+              fetchpriority={currentIndex === 0 ? 'high' : 'auto'}
+              loading={currentIndex === 0 ? 'eager' : 'lazy'}
+              decoding="async"
+              draggable={false}
+            />
+          ) : null}
+          {(activeBanner.overlayOpacity ?? 30) > 0 && hasImage && (
+            <div className="absolute inset-0 pointer-events-none" style={{ backgroundColor: overlayColor }} />
           )}
+          <div className="absolute inset-0 bg-gradient-to-l from-black/20 via-transparent to-black/30 pointer-events-none" />
         </motion.div>
       </AnimatePresence>
 
-      <div className="relative z-10 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 lg:py-9 mt-auto">
-        <div className={`flex flex-col ${banner.textAlign === 'center' ? 'items-center' : ''}`}>
-          <AnimatePresence mode="wait">
-            <div key={`content-${banner.id}`} className="w-full">
-              <HeroSlideContent banner={banner} shouldAnimate={shouldAnimateHero} />
-              {banner.ctaText && (
-                <motion.button
-                  type="button"
-                  onClick={handleCtaClick}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.15 }}
-                  className="mt-4 inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-gold-600 hover:bg-gold-500 text-white text-sm font-bold shadow-md transition-colors"
-                >
-                  {banner.ctaText}
-                </motion.button>
-              )}
-            </div>
-          </AnimatePresence>
-        </div>
+      {/* Promo copy + peek cards use physical sides so layout stays correct in EN/AR */}
+      <div className="absolute inset-0 z-20 pointer-events-none px-3 sm:px-6">
+        {(hasTextContent || showCta) && (
+          <div className="absolute top-1/2 -translate-y-1/2 right-0 sm:right-1 max-w-[58%] sm:max-w-[50%] text-right">
+            {activeBanner.subtitle && (
+              <p className="text-[10px] sm:text-xs font-bold text-white/90 mb-1 drop-shadow-md">
+                {activeBanner.subtitle}
+              </p>
+            )}
+            {headline && (
+              <h1 className="text-lg sm:text-2xl md:text-3xl font-black text-white uppercase leading-[1.1] drop-shadow-lg line-clamp-3">
+                {headline}
+              </h1>
+            )}
+            {subheadline && (
+              <p className="text-[10px] sm:text-xs text-white/85 mt-1 line-clamp-2 drop-shadow">
+                {subheadline}
+              </p>
+            )}
+            {showCta && (
+              <button
+                type="button"
+                onClick={handleCta}
+                className="pointer-events-auto mt-2 sm:mt-2.5 inline-flex items-center justify-center min-h-[40px] px-4 sm:px-5 border border-white text-white text-[11px] sm:text-xs font-extrabold uppercase tracking-wide bg-transparent hover:bg-white/15 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+              >
+                {ctaLabel}
+              </button>
+            )}
+          </div>
+        )}
+
+        {peek.length > 0 && (
+          <div
+            className="absolute bottom-5 sm:bottom-7 left-0 flex flex-row flex-nowrap items-end gap-1.5 sm:gap-2 pointer-events-auto"
+            dir="ltr"
+          >
+            {peek.map((p) => (
+              <HeroPeekCard key={p.id} product={p} />
+            ))}
+          </div>
+        )}
       </div>
 
-      {hasMultiple && (
+      {hasMultiple && banner && (
         <div
-          className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-2 py-1 rounded-full bg-black/30 backdrop-blur-sm"
+          className="absolute bottom-1.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 pointer-events-auto"
           role="tablist"
           aria-label="مؤشرات البانر"
         >
@@ -247,17 +254,15 @@ const HeroSection = React.memo(() => {
               aria-selected={i === currentIndex}
               aria-label={`البانر ${i + 1}`}
               onClick={() => goTo(i)}
-              className={`rounded-full transition-all duration-300 ${
-                i === currentIndex
-                  ? 'w-5 h-1.5 bg-gold-400'
-                  : 'w-1.5 h-1.5 bg-white/50 hover:bg-white/80'
-              }`}
-            />
+              className="min-w-[32px] min-h-[32px] flex items-center justify-center"
+            >
+              <span
+                className={`rounded-full transition-all ${i === currentIndex ? 'w-3 h-1 bg-white' : 'w-1 h-1 bg-white/50'}`}
+              />
+            </button>
           ))}
         </div>
       )}
-
-      <div className="absolute bottom-0 inset-x-0 h-6 bg-gradient-to-t from-bone dark:from-slate-950 to-transparent pointer-events-none z-10" />
     </section>
   );
 });

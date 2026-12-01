@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, Suspense } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -39,24 +39,34 @@ import {
   Eye,
   Megaphone,
   MapPin,
+  Database,
+  Sparkles,
+  Bell,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import useSWR, { preload, mutate } from "swr";
 import * as api from "../services/api";
-import AddProductForm from "../components/AddProductForm";
+import { useSiteConfig } from "../context/SiteConfigContext";
+import { DEFAULT_SITE_CONFIG, resolveSiteLogo } from "../config/siteConfigDefaults";
+import { useTheme } from "../context/ThemeContext";
+import { themeStatusError, themeStatusSuccess } from "../config/themeTokens";
+import { AdminShellSkeleton, AdminTabFallback } from "./admin/AdminUI";
 
-// Import Tabs
-import AdminDashboardTab from "./admin/AdminDashboardTab";
-import AdminOrdersTab from "./admin/AdminOrdersTab";
-import AdminUsersTab from "./admin/AdminUsersTab";
-import AdminProductsTab from "./admin/AdminProductsTab";
-import AdminCategoriesTab from "./admin/AdminCategoriesTab";
-import AdminStoreInfoTab from "./admin/AdminStoreInfoTab";
-import AdminBannersTab from "./admin/AdminBannersTab";
-import AdminBranchesTab from "./admin/AdminBranchesTab";
-import AdminBrandsTab from "./admin/AdminBrandsTab";
+const AddProductFormLazy = React.lazy(() => import("../components/AddProductForm"));
 
-const logo = "/Logo_192.png";
+const AdminDashboardTab = React.lazy(() => import("./admin/AdminDashboardTab"));
+const AdminOrdersTab = React.lazy(() => import("./admin/AdminOrdersTab"));
+const AdminUsersTab = React.lazy(() => import("./admin/AdminUsersTab"));
+const AdminProductsTab = React.lazy(() => import("./admin/AdminProductsTab"));
+const AdminCategoriesTab = React.lazy(() => import("./admin/AdminCategoriesTab"));
+const AdminStoreInfoTab = React.lazy(() => import("./admin/AdminStoreInfoTab"));
+const AdminCustomizationTab = React.lazy(() => import("./admin/AdminCustomizationTab"));
+const AdminRatesTab = React.lazy(() => import("./admin/AdminRatesTab"));
+const AdminBannersTab = React.lazy(() => import("./admin/AdminBannersTab"));
+const AdminBranchesTab = React.lazy(() => import("./admin/AdminBranchesTab"));
+const AdminBrandsTab = React.lazy(() => import("./admin/AdminBrandsTab"));
+const AdminScentsTab = React.lazy(() => import("./admin/AdminScentsTab"));
+const AdminNotificationsTab = React.lazy(() => import("./admin/AdminNotificationsTab"));
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -87,11 +97,16 @@ class ErrorBoundary extends React.Component {
 }
 
 const AdminDashboard = () => {
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, loading: authLoading } = useAuth();
+  const { config } = useSiteConfig();
+  const { isDark } = useTheme();
+  const logo = resolveSiteLogo(config.media, { dark: isDark });
+  const brandShort = config.brand?.siteShortName || DEFAULT_SITE_CONFIG.brand.siteShortName;
   const navigate = useNavigate();
   const isAdmin = user?.role === "Admin";
 
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [highlightOrderId, setHighlightOrderId] = useState(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -115,7 +130,7 @@ const AdminDashboard = () => {
     if (isAuth) {
       preload("adminDashboard", api.getAdminDashboard);
       preload(["adminOrders", "All"], () => api.getAdminOrders("All"));
-      preload("adminStoreInfo", api.getStoreInfo);
+      preload("adminConfig", api.getAdminConfig);
     }
   }, [isAuth]);
 
@@ -127,34 +142,20 @@ const AdminDashboard = () => {
   } = useSWR(isAuth && (activeTab === "orders" || activeTab === "dashboard") ? ["adminOrders", "All"] : null, () => api.getAdminOrders("All"));
   const orders = ordersData || [];
 
-  // Store Info
+  // Site customization config
   const {
-    data: storeInfoData,
-    isLoading: storeInfoLoading,
-    mutate: mutateStoreInfo,
-  } = useSWR(isAuth && activeTab === "storeInfo" ? "adminStoreInfo" : null, api.getStoreInfo);
+    data: adminConfigData,
+    mutate: mutateAdminConfig,
+  } = useSWR(isAuth && activeTab === "storeInfo" ? "adminConfig" : null, api.getAdminConfig);
 
-  const [storeInfo, setStoreInfo] = useState({
-    aboutUsText: "", contactEmail: "", contactPhone: "", facebookUrl: "", twitterUrl: "", whatsappUrl: "", instagramUrl: "", shippingOfferText: "", seoTitle: "", seoDescription: "",
-  });
+  const [siteConfig, setSiteConfig] = useState({});
   const [storeInfoSaving, setStoreInfoSaving] = useState(false);
 
   useEffect(() => {
-    if (storeInfoData) {
-      setStoreInfo({
-        aboutUsText: storeInfoData.aboutUsText || "",
-        contactEmail: storeInfoData.contactEmail || "",
-        contactPhone: storeInfoData.contactPhone || "",
-        facebookUrl: storeInfoData.facebookUrl || "",
-        twitterUrl: storeInfoData.twitterUrl || "",
-        whatsappUrl: storeInfoData.whatsappUrl || "",
-        instagramUrl: storeInfoData.instagramUrl || "",
-        shippingOfferText: storeInfoData.shippingOfferText || "",
-        seoTitle: storeInfoData.seoTitle || "",
-        seoDescription: storeInfoData.seoDescription || "",
-      });
+    if (adminConfigData) {
+      setSiteConfig(adminConfigData);
     }
-  }, [storeInfoData]);
+  }, [adminConfigData]);
 
   // Modals & Forms local state
   const [showProductForm, setShowProductForm] = useState(false);
@@ -211,7 +212,7 @@ const AdminDashboard = () => {
     if (!confirm("هل أنت متأكد من حذف هذا المنتج؟")) return;
     try {
       await api.deleteAdminProduct(id);
-      mutateProducts();
+      mutate((key) => Array.isArray(key) && key[0] === 'adminProducts');
       showSuccessMsg("تم حذف المنتج بنجاح");
     } catch (err) {
       setError("فشل حذف المنتج: " + (err.message || ""));
@@ -222,7 +223,7 @@ const AdminDashboard = () => {
     setShowProductForm(false);
     setEditingProduct(null);
     showSuccessMsg(editingProduct ? "تم تعديل المنتج بنجاح! ✅" : "تم إضافة المنتج بنجاح! 🎉");
-    mutateProducts();
+    mutate((key) => Array.isArray(key) && key[0] === 'adminProducts');
   };
 
   const openEditProductModal = async (product) => {
@@ -264,7 +265,7 @@ const AdminDashboard = () => {
       });
     } else {
       setEditingCategory(null);
-      setCategoryForm({ name: "", iconUrl: "", description: "", imageUrl: "", parentId: "", isActive: true, sortOrder: 0, metaTitle: "", metaDescription: "" });
+      setCategoryForm({ name: "", slug: "", iconUrl: "", description: "", imageUrl: "", parentId: "", isActive: true, sortOrder: 0, metaTitle: "", metaDescription: "" });
     }
     setShowCategoryForm(true);
   };
@@ -276,7 +277,7 @@ const AdminDashboard = () => {
     }
     const payload = {
       name: categoryForm.name,
-      slug: categoryForm.slug.trim() || undefined, // undefined = auto-generate on backend
+      slug: (categoryForm.slug ?? "").trim() || undefined, // undefined = auto-generate on backend
       iconUrl: categoryForm.iconUrl || null,
       description: categoryForm.description || null,
       imageUrl: categoryForm.imageUrl || null,
@@ -290,11 +291,13 @@ const AdminDashboard = () => {
     try {
       if (editingCategory) {
         await api.updateCategory(editingCategory.id, payload);
-        mutate(key => Array.isArray(key) && key[0] === 'adminCategories');
+        mutate('allCategoriesAdmin');
+        mutate('allCategories');
         showSuccessMsg("تم تحديث التصنيف");
       } else {
         await api.createCategory(payload);
-        mutate(key => Array.isArray(key) && key[0] === 'adminCategories');
+        mutate('allCategoriesAdmin');
+        mutate('allCategories');
         showSuccessMsg("تم إضافة التصنيف بنجاح 🎉");
       }
       setShowCategoryForm(false);
@@ -304,13 +307,19 @@ const AdminDashboard = () => {
   };
 
 
-  const handleUpdateStoreInfo = async () => {
+  const handleSaveSiteConfig = async () => {
     setStoreInfoSaving(true);
     try {
-      await api.updateStoreInfo(storeInfo);
-      showSuccessMsg("تم تحديث معلومات المتجر بنجاح ✅");
+      const {
+        public: _pub, updatedAt, id, ...payload
+      } = siteConfig;
+      await api.updateSiteConfig(payload);
+      mutateAdminConfig();
+      const freshConfig = await api.getSiteConfig();
+      mutate('siteConfig', freshConfig, { revalidate: false });
+      showSuccessMsg("تم حفظ التخصيص بنجاح ✅");
     } catch (err) {
-      setError("فشل تحديث معلومات المتجر: " + (err.message || ""));
+      setError("فشل حفظ التخصيص: " + (err.message || ""));
     }
     setStoreInfoSaving(false);
   };
@@ -324,6 +333,7 @@ const AdminDashboard = () => {
       label: 'العمليات',
       items: [
         { id: 'orders', label: 'إدارة الطلبات', icon: ClipboardList },
+        { id: 'notifications', label: 'الإشعارات', icon: Bell },
         { id: 'users', label: 'المستخدمين', icon: Users },
       ],
     },
@@ -333,6 +343,7 @@ const AdminDashboard = () => {
         { id: 'products', label: 'المحتوى', icon: Package },
         { id: 'categories', label: 'التصنيفات', icon: Tag },
         { id: 'brands', label: 'العلامات التجارية', icon: Crown },
+        { id: 'scents', label: 'عائلات العطور', icon: Sparkles },
       ],
     },
     {
@@ -344,11 +355,23 @@ const AdminDashboard = () => {
     },
     {
       label: 'الإعدادات',
-      items: [{ id: 'storeInfo', label: 'معلومات المتجر', icon: Info }],
+      items: [
+        { id: 'storeInfo', label: 'تخصيص المتجر', icon: Info },
+        { id: 'rates', label: 'أسعار الصرف', icon: DollarSign },
+        { id: 'storeBackup', label: 'نسخ احتياطي', icon: Database },
+      ],
     },
   ];
 
   const activeTabMeta = tabGroups.flatMap((g) => g.items).find((t) => t.id === activeTab);
+
+  if (authLoading) {
+    return <AdminShellSkeleton />;
+  }
+
+  if (!isAuthenticated || !isAdmin) {
+    return null;
+  }
 
   const renderNavButton = (tab, compact = false) => (
     <button
@@ -373,17 +396,20 @@ const AdminDashboard = () => {
 
         <div className="relative flex min-h-screen">
           {/* Sidebar — desktop */}
-          <aside className="hidden lg:flex w-72 flex-col border-l border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl sticky top-0 h-screen">
-            <div className="p-5 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl flex items-center justify-center shadow-md shadow-gold-500/10 overflow-hidden border border-gold-200/50 ring-2 ring-gold-500/10">
-                  <img src={logo} alt="TEEB" className="w-full h-full object-contain" />
+          <aside className="hidden lg:flex w-72 flex-shrink-0 flex-col border-l border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl sticky top-0 h-screen z-30 overflow-hidden">
+            <div className="p-5 border-b border-slate-100 dark:border-slate-800 overflow-visible">
+              <Link to="/" className="flex items-center gap-3 min-w-0 group">
+                <div className="w-11 h-11 flex-shrink-0 bg-white rounded-2xl flex items-center justify-center shadow-md shadow-gold-500/10 overflow-hidden border border-gold-200/50 ring-2 ring-gold-500/10">
+                  <img src={logo} alt={brandShort} className="w-full h-full object-cover scale-[1.12] transition-transform group-hover:scale-[1.16]" />
                 </div>
-                <div className="min-w-0">
-                  <h1 className="font-black text-slate-900 dark:text-white text-base leading-tight">لوحة المسؤول</h1>
-                  <p className="text-[11px] text-slate-400 truncate">مرحباً، {user?.fullName || 'مسؤول'}</p>
+                <div className="min-w-0 overflow-visible">
+                  <div className="flex items-center gap-1.5 font-serif font-bold leading-tight" dir="ltr">
+                    <span className="text-sm text-slate-900 dark:text-white truncate">{brandShort}</span>
+                    <span className="text-sm text-slate-900 dark:text-white">طيب</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 truncate mt-0.5">لوحة المسؤول · {user?.fullName || 'مسؤول'}</p>
                 </div>
-              </div>
+              </Link>
             </div>
 
             <nav className="flex-1 overflow-y-auto p-4 space-y-5">
@@ -409,13 +435,13 @@ const AdminDashboard = () => {
           </aside>
 
           {/* Main area */}
-          <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-0">
+          <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-0 relative z-0">
             {/* Mobile header */}
             <header className="lg:hidden sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800">
               <div className="px-4 py-3 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-9 h-9 rounded-xl overflow-hidden border border-gold-200/50 flex-shrink-0">
-                    <img src={logo} alt="TEEB" className="w-full h-full object-contain" />
+                    <img src={logo} alt="TEEB" className="w-full h-full object-cover scale-[1.12]" />
                   </div>
                   <div className="min-w-0">
                     <p className="text-sm font-black text-slate-900 dark:text-white truncate">
@@ -445,13 +471,13 @@ const AdminDashboard = () => {
           {/* Notifications */}
           <AnimatePresence>
             {error && (
-              <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mb-4 flex flex-col sm:flex-row gap-3 sm:items-center justify-between bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800/50 text-red-600 dark:text-red-400 text-sm px-4 py-3 rounded-xl">
+              <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className={`mb-4 flex flex-col sm:flex-row gap-3 sm:items-center justify-between ${themeStatusError} text-sm px-4 py-3 rounded-xl`}>
                 <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4" /> {error}</span>
                 <button onClick={() => setError("")}><X className="w-4 h-4" /></button>
               </motion.div>
             )}
             {success && (
-              <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mb-4 flex flex-col sm:flex-row gap-3 sm:items-center justify-between bg-green-50 dark:bg-green-900/30 border border-green-200 dark:border-green-800/50 text-green-600 dark:text-green-400 text-sm px-4 py-3 rounded-xl">
+              <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className={`mb-4 flex flex-col sm:flex-row gap-3 sm:items-center justify-between ${themeStatusSuccess} text-sm px-4 py-3 rounded-xl`}>
                 <span className="flex items-center gap-2"><CheckCircle className="w-4 h-4" /> {success}</span>
                 <button onClick={() => setSuccess("")}><X className="w-4 h-4" /></button>
               </motion.div>
@@ -478,6 +504,7 @@ const AdminDashboard = () => {
           </div>
 
           {/* Active Tab Content */}
+          <Suspense fallback={<AdminTabFallback />}>
           {activeTab === "dashboard" && (
             <AdminDashboardTab
               stats={stats}
@@ -487,14 +514,56 @@ const AdminDashboard = () => {
               userName={user?.fullName}
             />
           )}
-          {activeTab === "orders" && <AdminOrdersTab orders={orders} ordersLoading={ordersLoading} mutateOrders={mutateOrders} showSuccess={showSuccessMsg} setError={setError} />}
-          {activeTab === "users" && <AdminUsersTab users={users} usersLoading={usersLoading} handleBlockUser={handleBlockUser} handleChangeRole={handleChangeRole} handleDeleteUser={handleDeleteUser} />}
+          {activeTab === "orders" && (
+            <AdminOrdersTab
+              orders={orders}
+              ordersLoading={ordersLoading}
+              mutateOrders={mutateOrders}
+              showSuccess={showSuccessMsg}
+              setError={setError}
+              highlightOrderId={highlightOrderId}
+              onHighlightConsumed={() => setHighlightOrderId(null)}
+            />
+          )}
+          {activeTab === "notifications" && (
+            <AdminNotificationsTab
+              showSuccess={showSuccessMsg}
+              setError={setError}
+              onOpenOrder={(orderId) => {
+                setHighlightOrderId(orderId);
+                setActiveTab("orders");
+              }}
+            />
+          )}
+          {activeTab === "users" && (
+            <AdminUsersTab
+              users={users}
+              usersLoading={usersLoading}
+              handleBlockUser={handleBlockUser}
+              handleChangeRole={handleChangeRole}
+              handleDeleteUser={handleDeleteUser}
+              currentUserId={user?.id}
+            />
+          )}
           {activeTab === "products" && <AdminProductsTab openEditProductModal={openEditProductModal} />}
           {activeTab === "categories" && <AdminCategoriesTab openCategoryForm={openCategoryForm} />}
           {activeTab === "brands" && <AdminBrandsTab onSuccessMsg={showSuccessMsg} />}
+          {activeTab === "scents" && <AdminScentsTab onSuccessMsg={showSuccessMsg} />}
           {activeTab === "banners" && <AdminBannersTab showSuccess={showSuccessMsg} setError={setError} />}
           {activeTab === "branches" && <AdminBranchesTab />}
-          {activeTab === "storeInfo" && <AdminStoreInfoTab storeInfo={storeInfo} setStoreInfo={setStoreInfo} handleUpdateStoreInfo={handleUpdateStoreInfo} storeInfoSaving={storeInfoSaving} />}
+          {activeTab === "storeInfo" && (
+            <AdminCustomizationTab
+              config={siteConfig}
+              setConfig={setSiteConfig}
+              onSave={handleSaveSiteConfig}
+              saving={storeInfoSaving}
+            />
+          )}
+          {activeTab === "rates" && (
+            <AdminRatesTab showSuccess={showSuccessMsg} setError={setError} />
+          )}
+          {activeTab === "storeBackup" && <AdminStoreInfoTab />}
+          </Suspense>
 
             </div>
           </div>
@@ -520,7 +589,9 @@ const AdminDashboard = () => {
                   <button type="button" onClick={closeProductModal} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"><X className="w-5 h-5 text-slate-400" /></button>
                 </div>
                 <div className="flex-1 overflow-y-auto overscroll-contain">
-                  <AddProductForm onSuccess={handleProductCreated} onCancel={closeProductModal} editProduct={editingProduct} />
+                  <Suspense fallback={<AdminTabFallback />}>
+                    <AddProductFormLazy onSuccess={handleProductCreated} onCancel={closeProductModal} editProduct={editingProduct} />
+                  </Suspense>
                 </div>
               </motion.div>
             </motion.div>

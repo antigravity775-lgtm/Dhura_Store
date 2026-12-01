@@ -30,9 +30,8 @@ Disallow: /my-orders
 Disallow: /cart
 Disallow: /auth
 
-# Sitemaps
+# Sitemaps — public proxied URL only (not under /api/)
 Sitemap: https://www.6eeb.com/sitemap.xml
-Sitemap: https://www.6eeb.com/api/seo/sitemap-index.xml
 
 # Host directive (Yandex)
 Host: https://www.6eeb.com

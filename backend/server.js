@@ -19,6 +19,7 @@ const cartRoutes = require('./src/routes/cartRoutes');
 const bannerRoutes = require('./src/routes/bannerRoutes');
 const seoRoutes = require('./src/routes/seoRoutes');
 const branchRoutes = require('./src/routes/branchRoutes');
+const siteConfigRoutes = require('./src/routes/siteConfigRoutes');
 const { errorHandler, notFound } = require('./src/middleware/errorMiddleware');
 const { globalLimiter } = require('./src/middleware/rateLimitMiddleware');
 
@@ -98,9 +99,22 @@ app.get('/', (req, res) => {
   res.json({ status: 'ok', message: 'Yemeni Store API is running' });
 });
 
+app.get('/api/health', async (req, res) => {
+  try {
+    const prisma = require('./src/prismaClient');
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ ok: true, db: true, at: new Date().toISOString() });
+  } catch {
+    res.status(503).json({ ok: false, db: false, error: 'database_unavailable' });
+  }
+});
+
 // Ignore favicon requests to prevent 404 logs
 app.get('/favicon.ico', (req, res) => res.status(204).end());
 app.get('/favicon.png', (req, res) => res.status(204).end());
+
+// Keep sitemaps fresh: any successful write to catalog / config data clears the SEO cache
+app.use(require('./src/middleware/seoCacheMiddleware'));
 
 // Routes
 app.use('/api/products', productRoutes);
@@ -115,7 +129,12 @@ app.use('/api/cart', cartRoutes);
 app.use('/api/banners', bannerRoutes);
 app.use('/api/seo', seoRoutes);
 app.use('/api/branches', branchRoutes);
+app.use('/api/config', siteConfigRoutes);
+app.use('/api/app', require('./src/routes/appVersionRoutes'));
+app.use('/api/devices', require('./src/routes/deviceRoutes'));
+app.use('/api/notifications', require('./src/routes/notificationRoutes'));
 app.use('/api/brands', require('./src/routes/brandRoutes'));
+app.use('/api/scents', require('./src/routes/scentRoutes'));
 
 // Error handling
 app.use(notFound);

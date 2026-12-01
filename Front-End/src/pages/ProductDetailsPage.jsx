@@ -1,130 +1,104 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { useParams, useNavigate, Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
   Heart,
   Share2,
-  ChevronLeft,
-  ChevronRight,
-  Check,
-  Loader2,
-  AlertCircle,
+  ShoppingBag,
   ShoppingCart,
-  MessageCircle,
-  Minus,
-  Plus,
-  ChevronDown,
   Truck,
+  ChevronDown,
   ShieldCheck,
-  Star,
 } from "lucide-react";
 import Layout from "../components/Layout";
 import SEO from "../components/SEO";
-import Breadcrumbs from "../components/Breadcrumbs";
 import RelatedProducts from "../components/RelatedProducts";
 import BannerRenderer from "../components/BannerRenderer";
+import ProductGallery from "../components/product/ProductGallery";
+import ProductOptions from "../components/product/ProductOptions";
+import PriceBlock from "../components/product/PriceBlock";
+import WhatsAppIcon from "../components/WhatsAppIcon";
+import Breadcrumbs from "../components/Breadcrumbs";
+import ProductInfoSections from "../components/product/ProductInfoSections";
+import OrderMethodSelector from "../components/OrderMethodSelector";
+import StickyBuyBar from "../components/product/StickyBuyBar";
+import ProductReviews, { Stars } from "../components/product/ProductReviews";
+import ProductSkeleton from "../components/product/ProductSkeleton";
+import {
+  FOCUS_RING,
+  ICON_BUTTON,
+  INK_BUTTON,
+  MUTED_TEXT,
+} from "../components/product/pdpStyles";
 import * as api from "../services/api";
-import { getOptimizedImageUrl, getRawCloudinaryUrl, IMAGE_WIDTHS } from "../utils/cloudinaryUrl";
+import { useProduct } from "../hooks/useProducts";
+import { useProductSelection } from "../hooks/useProductSelection";
+import { useReducedMotion } from "../hooks/useReducedMotion";
+import { useSiteConfig } from "../context/SiteConfigContext";
+import { useLocale } from "../context/LocaleContext";
 import { useCart } from "../context/CartContext";
 import { useFavorites } from "../context/FavoritesContext";
+import { useFormatDisplayPrice } from "../context/CurrencyContext";
 import { buildProductSchema } from "../utils/structuredData";
+import {
+  resolveWhatsAppBaseUrl,
+  buildWhatsAppUrl,
+  buildProductWhatsAppMessage,
+} from "../utils/whatsappOrder";
 import { trackViewItem, trackAddToCart } from "../utils/analytics";
+import { formatVariantLabel, getVariantOptionsLabelMap } from "../utils/variantOptions";
+import {
+  buildDisplaySpecs,
+  buildGalleryImages,
+  findGalleryIndex,
+  summarizeReviews,
+} from "../utils/productDetails";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function formatPrice(price, currency) {
-  const num = Number(price) || 0;
-  const formatted = num >= 1000 ? num.toLocaleString("en-US") : num.toString();
-  const symbol = api.CurrencySymbol[currency] || "ريال";
-  return `${formatted} ${symbol}`;
+function PageShell({ children }) {
+  return <main className="min-h-[70vh] text-stone-900 dark:text-stone-100">{children}</main>;
 }
 
-function getVariantLabel(variant) {
-  return variant.attributes?.map((a) => a.value).join(" - ") || variant.sku || "متغير";
-}
+function ExpandableDescription({ text, t }) {
+  const trimmed = text?.trim() || "";
+  const [expanded, setExpanded] = useState(false);
+  const [needsToggle, setNeedsToggle] = useState(false);
+  const textRef = useRef(null);
 
-function ProductSkeleton() {
+  useEffect(() => { setExpanded(false); }, [trimmed]);
+
+  useEffect(() => {
+    const el = textRef.current;
+    if (!el || expanded) return undefined;
+    const check = () => setNeedsToggle(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(check) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", check);
+    return () => { ro?.disconnect(); window.removeEventListener("resize", check); };
+  }, [trimmed, expanded]);
+
+  if (!trimmed) return null;
   return (
-    <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-4 animate-pulse">
-      <div className="hidden md:block w-48 h-3 bg-slate-200 dark:bg-slate-700 rounded mb-4" />
-      <div className="flex flex-col lg:flex-row gap-5 lg:gap-8">
-        <div className="w-full lg:w-[52%] aspect-square bg-slate-200 dark:bg-slate-700 rounded-xl" />
-        <div className="w-full lg:w-[48%] space-y-3">
-          <div className="h-7 w-3/4 bg-slate-200 dark:bg-slate-700 rounded" />
-          <div className="h-4 w-1/3 bg-slate-200 dark:bg-slate-700 rounded" />
-          <div className="h-10 w-1/2 bg-slate-200 dark:bg-slate-700 rounded" />
-          <div className="h-10 w-full bg-slate-200 dark:bg-slate-700 rounded-xl mt-4" />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function CompactStarRating({ rating, reviewCount, onReviewsClick }) {
-  const numRating = Number(rating) || 0;
-  const full = Math.floor(numRating);
-  return (
-    <button
-      type="button"
-      onClick={onReviewsClick}
-      className="inline-flex items-center gap-1.5 text-right hover:opacity-80 transition-opacity"
-      aria-label="الانتقال إلى التقييمات"
-    >
-      <div className="flex items-center gap-0.5">
-        {[1, 2, 3, 4, 5].map((i) => (
-          <Star
-            key={i}
-            className={`w-3.5 h-3.5 ${i <= full ? "text-gold-400 fill-gold-400" : "text-slate-300 dark:text-slate-600"}`}
-          />
-        ))}
-      </div>
-      <span className="text-sm font-bold text-slate-700 dark:text-slate-300">{numRating.toFixed(1)}</span>
-      {reviewCount > 0 && (
-        <span className="text-xs text-slate-400">({Number(reviewCount).toLocaleString()} تقييم)</span>
+    <div className="mt-2">
+      <p ref={textRef} className={`whitespace-pre-line text-sm leading-relaxed text-stone-700 dark:text-stone-200 ${expanded ? "" : "line-clamp-3"}`}>
+        {trimmed}
+      </p>
+      {needsToggle && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className={`mt-1 rounded-sm text-xs font-semibold text-site-sale hover:underline ${FOCUS_RING}`}
+        >
+          {expanded ? t("product.showLess") : t("product.showMore")}
+        </button>
       )}
-    </button>
-  );
-}
-
-function AccordionSection({ title, children, defaultOpen = false }) {
-  const [open, setOpen] = useState(defaultOpen);
-  if (!children) return null;
-  return (
-    <div className="border-b border-slate-200/80 dark:border-slate-700/80">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center justify-between py-3.5 text-right"
-      >
-        <span className="text-sm font-bold text-slate-900 dark:text-white">{title}</span>
-        <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} />
-      </button>
-      {open && <div className="pb-4 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{children}</div>}
-    </div>
-  );
-}
-
-/* ── Star Rating helper ── */
-function StarRating({ rating, reviewCount }) {
-  const numRating = Number(rating) || 0;
-  const full = Math.floor(numRating);
-  const half = numRating - full >= 0.5;
-  return (
-    <div className="flex items-center gap-1.5 mb-3">
-      <div className="flex items-center gap-0.5">
-        {[1, 2, 3, 4, 5].map((i) => (
-          <Star
-            key={i}
-            className={`w-4 h-4 ${i <= full
-              ? 'text-agate-400 fill-agate-400'
-              : i === full + 1 && half
-                ? 'text-agate-400 fill-agate-200'
-                : 'text-slate-300 dark:text-slate-600 fill-current'
-              }`}
-          />
-        ))}
-      </div>
-      <span className="text-sm font-bold text-slate-700 dark:text-slate-300">{numRating.toFixed(1)}</span>
-      <span className="text-xs text-slate-400 dark:text-slate-500">({Number(reviewCount).toLocaleString()} تقييم)</span>
     </div>
   );
 }
@@ -132,641 +106,565 @@ function StarRating({ rating, reviewCount }) {
 const ProductDetailsPage = () => {
   const { slug } = useParams();
   const navigate = useNavigate();
-  const { addToCart } = useCart();
+  const { t } = useTranslation();
+  const { isRtl } = useLocale();
+  const reducedMotion = useReducedMotion();
+  const { addToCart, cartCount } = useCart();
   const { isFavorite, toggleFavorite } = useFavorites();
+  const formatPrice = useFormatDisplayPrice();
+  const { config } = useSiteConfig();
+
   const reviewsRef = useRef(null);
+  const optionsRef = useRef(null);
+  const trackedProductIdRef = useRef(null);
+  const feedbackTimerRef = useRef(null);
+  const addedTimerRef = useRef(null);
+  const highlightTimerRef = useRef(null);
 
-  const [loading, setLoading] = useState(true);
-  const [product, setProduct] = useState(null);
+  const { product, isLoading, error, isNotFound } = useProduct(slug);
+
+  const [activeIndex, setActiveIndex] = useState(0);
+  // Quantity is fixed at 1 on the PDP; customers change it in the cart.
+  const quantity = 1;
+  const [orderMethod, setOrderMethod] = useState("whatsapp");
   const [addedToCart, setAddedToCart] = useState(false);
-  const [selectedImageIndex, setSelectedImageIndex] = useState(0);
-  const [selectedVariantId, setSelectedVariantId] = useState(null);
-  const [quantity, setQuantity] = useState(1);
-  const [descExpanded, setDescExpanded] = useState(false);
-  const [notFound, setNotFound] = useState(false);
-  const [storeInfo, setStoreInfo] = useState(null);
-  const [errorType, setErrorType] = useState(null);
-  const [brokenGalleryUrls, setBrokenGalleryUrls] = useState(() => new Set());
+  const [toast, setToast] = useState(null);
+  const [highlightOptions, setHighlightOptions] = useState(false);
 
+  const contactPhone = config.contact?.phone || "";
+  const contactWhatsapp = config.contact?.whatsapp || "";
+  const shippingOfferText = config.content?.shippingOfferText || "";
+
+  const BackIcon = isRtl ? ArrowRight : ArrowLeft;
+
+  const {
+    variants,
+    hasVariants,
+    optionGroups,
+    isCascading,
+    optionSelections,
+    selectedVariant,
+    selectionComplete,
+    missingGroups,
+    pricing,
+    stockInfo,
+    selectOption,
+    selectFlatVariant,
+    clearSelections,
+    flatVariantId,
+  } = useProductSelection(product, slug);
+
+  // Canonicalise UUID URLs to the slug URL.
   useEffect(() => {
-    let mounted = true;
-    setLoading(true);
-    setNotFound(false);
-    setErrorType(null);
-    setAddedToCart(false);
-    setSelectedImageIndex(0);
-    setBrokenGalleryUrls(new Set());
-    setQuantity(1);
-
-    async function load() {
-      try {
-        let data;
-        if (UUID_REGEX.test(slug)) {
-          data = await api.getProductById(slug);
-          if (data?.slug && mounted) {
-            navigate(`/product/${data.slug}`, { replace: true });
-            return;
-          }
-        } else {
-          data = await api.getProductBySlug(slug);
-        }
-        if (mounted) {
-          setProduct(data);
-          if (data.hasVariants && data.variants?.length > 0) {
-            setSelectedVariantId(data.variants[0].id);
-          }
-          setLoading(false);
-          trackViewItem(data);
-        }
-      } catch (err) {
-        const is404 = err.message?.includes("404") || err.status === 404;
-        if (mounted) {
-          setNotFound(true);
-          setErrorType(is404 ? "not_found" : "server_error");
-          setLoading(false);
-        }
-      }
+    if (product?.slug && UUID_REGEX.test(slug) && product.slug !== slug) {
+      navigate(`/product/${product.slug}`, { replace: true });
     }
-    load();
-    return () => { mounted = false; };
-  }, [slug, navigate]);
+  }, [product, slug, navigate]);
+
+  // Fresh page state for each product.
+  useEffect(() => {
+    setAddedToCart(false);
+    setActiveIndex(0);
+    setToast(null);
+    trackedProductIdRef.current = null;
+  }, [slug]);
 
   useEffect(() => {
-    let mounted = true;
-    api.getStoreInfo().then((info) => { if (mounted) setStoreInfo(info); }).catch(() => {});
-    return () => { mounted = false; };
+    if (!product?.id || trackedProductIdRef.current === product.id) return;
+    trackedProductIdRef.current = product.id;
+    trackViewItem(product);
+  }, [product]);
+
+  const galleryImages = useMemo(() => buildGalleryImages(product, variants), [product, variants]);
+
+  // Selecting a variant jumps the gallery to that variant's image (gallery order stays stable).
+  const selectedVariantImage = selectedVariant?.imageUrl || null;
+  useEffect(() => {
+    const index = findGalleryIndex(galleryImages, selectedVariantImage);
+    if (index >= 0) setActiveIndex(index);
+  }, [selectedVariantImage, galleryImages]);
+
+  const displaySpecs = useMemo(
+    () => buildDisplaySpecs(product, selectedVariant, t("product.specFallback")),
+    [product, selectedVariant, t],
+  );
+  const reviewSummary = useMemo(() => summarizeReviews(product), [product]);
+
+  const getVariantLabel = useCallback(
+    (variant) => formatVariantLabel(variant, t("product.variantFallback")),
+    [t],
+  );
+
+  const { finalPrice } = pricing;
+  const { stock, available, low } = stockInfo;
+  const canAddToCart = selectionComplete && stock > 0;
+  const favActive = product ? isFavorite(product.id) : false;
+
+  useEffect(() => () => {
+    window.clearTimeout(feedbackTimerRef.current);
+    window.clearTimeout(addedTimerRef.current);
+    window.clearTimeout(highlightTimerRef.current);
   }, []);
 
-  const selectedVariant = useMemo(() => {
-    if (!product?.hasVariants || !product.variants) return null;
-    return product.variants.find((v) => v.id === selectedVariantId) || null;
-  }, [product, selectedVariantId]);
+  const showToast = useCallback((message, action = null) => {
+    window.clearTimeout(feedbackTimerRef.current);
+    setToast({ message, action });
+    feedbackTimerRef.current = window.setTimeout(() => setToast(null), action ? 4200 : 2800);
+  }, []);
 
-  const displayPrice = selectedVariant ? Number(selectedVariant.price) : Number(product?.price || 0);
-  const displayDiscount = selectedVariant
-    ? (selectedVariant.discountPrice ? Number(selectedVariant.discountPrice) : null)
-    : (product?.discountPrice ? Number(product.discountPrice) : null);
-  const displayStock = selectedVariant ? selectedVariant.stockQuantity : (product?.stockQuantity || 0);
-  const finalPrice = displayDiscount ?? displayPrice;
-  const hasDiscount = displayDiscount !== null && displayDiscount < displayPrice;
-  const discountPercent = hasDiscount ? Math.round(((displayPrice - displayDiscount) / displayPrice) * 100) : 0;
-  const savingsAmount = hasDiscount ? displayPrice - displayDiscount : 0;
-
-  const reviews = product?.reviews || [];
-  const reviewCount = reviews.length > 0 ? reviews.length : (product?.reviewCount ?? 0);
-  const avgRating = reviews.length > 0
-    ? reviews.reduce((s, r) => s + r.rating, 0) / reviews.length
-    : (product?.rating ?? (reviewCount > 0 ? 4 : 0));
+  /** Guide the customer to the options they still have to choose. */
+  const nudgeOptions = useCallback(() => {
+    const node = optionsRef.current;
+    if (node) {
+      node.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
+    }
+    setHighlightOptions(true);
+    window.clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(() => setHighlightOptions(false), 1800);
+    const first = missingGroups[0];
+    showToast(first ? t("product.chooseOption", { name: first.name }) : t("product.selectAllOptions"));
+  }, [missingGroups, reducedMotion, showToast, t]);
 
   const buildCartProduct = () => {
     if (!product) return null;
     if (product.hasVariants && selectedVariant) {
       const label = getVariantLabel(selectedVariant);
+      const variantImage = selectedVariant.imageUrl || null;
       return {
         ...product,
         id: `${product.id}::${selectedVariant.id}`,
+        productId: product.id,
+        variantId: selectedVariant.id,
+        options: getVariantOptionsLabelMap(selectedVariant),
         price: selectedVariant.price,
         discountPrice: selectedVariant.discountPrice,
         stockQuantity: selectedVariant.stockQuantity,
         title: `${product.title} (${label})`,
-        imageUrl: product.imageUrl,
-        mainImageUrl: product.mainImageUrl,
+        imageUrl: variantImage || product.imageUrl,
+        mainImageUrl: variantImage || product.mainImageUrl,
       };
     }
     return product;
   };
 
   const handleAddToCart = () => {
+    if (!selectionComplete) {
+      nudgeOptions();
+      return;
+    }
     const cartProduct = buildCartProduct();
-    if (!cartProduct || displayStock <= 0) return;
+    if (!cartProduct || stock <= 0) return;
+
     addToCart(cartProduct, quantity);
     trackAddToCart(cartProduct, quantity);
     setAddedToCart(true);
-    setTimeout(() => setAddedToCart(false), 2500);
+    showToast(t("product.addedToCart"), { to: "/cart", label: t("product.viewCart") });
+    window.clearTimeout(addedTimerRef.current);
+    addedTimerRef.current = window.setTimeout(() => setAddedToCart(false), 2600);
   };
 
   const handleShare = async () => {
     const shareData = {
-      title: product?.title || "متجر طيب",
-      text: `شاهد هذا المنتج: ${product?.title}`,
+      title: product?.title || t("product.storeName"),
+      text: t("product.shareText", { title: product?.title }),
       url: window.location.href,
     };
     try {
-      if (navigator.share) await navigator.share(shareData);
-      else {
+      if (navigator.share) {
+        await navigator.share(shareData);
+        showToast(t("product.shared"));
+      } else if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(window.location.href);
-        alert("تم نسخ الرابط!");
+        showToast(t("product.linkCopied"));
       }
-    } catch { /* cancelled */ }
+    } catch {
+      // Sharing is optional; the page stays fully usable if it is blocked or cancelled.
+    }
   };
 
-  const whatsappMessage = `مرحباً! أنا مهتم بالمنتج: ${product?.title || ""}\nالرابط: ${window.location.href}`;
-  const formattedContactPhone = useMemo(() => {
-    const digits = (storeInfo?.contactPhone || "").replace(/\D/g, "");
-    if (!digits) return "";
-    return digits.startsWith("967") ? digits : `967${digits}`;
-  }, [storeInfo?.contactPhone]);
+  const handleBack = () => {
+    if (window.history.state?.idx > 0) navigate(-1);
+    else navigate("/");
+  };
+
+  const whatsappMessage = useMemo(() => {
+    if (!product) return "";
+    return buildProductWhatsAppMessage({
+      title: product.title,
+      quantity,
+      price: finalPrice,
+      currencySymbol: api.CurrencySymbol[product.currency] || "",
+      variantLabel: selectedVariant ? getVariantLabel(selectedVariant) : "",
+      productUrl: typeof window !== "undefined" ? window.location.href : "",
+    });
+  }, [product, quantity, finalPrice, selectedVariant, getVariantLabel]);
 
   const productWhatsAppUrl = useMemo(() => {
-    const link = (storeInfo?.whatsappUrl || "").trim();
-    let base = "";
-    if (link && !link.includes("chat.whatsapp.com")) {
-      base = link.startsWith("http") ? link : `https://${link}`;
-    } else if (formattedContactPhone) {
-      base = `https://wa.me/${formattedContactPhone}`;
-    }
-    if (!base) return "";
-    try {
-      const url = new URL(base);
-      url.searchParams.set("text", whatsappMessage);
-      return url.toString();
-    } catch {
-      return `${base}?text=${encodeURIComponent(whatsappMessage)}`;
-    }
-  }, [storeInfo?.whatsappUrl, formattedContactPhone, whatsappMessage]);
+    const base = resolveWhatsAppBaseUrl(contactPhone, contactWhatsapp);
+    if (!base || !whatsappMessage) return "";
+    return buildWhatsAppUrl(base, whatsappMessage);
+  }, [contactWhatsapp, contactPhone, whatsappMessage]);
 
   const scrollToReviews = () => {
-    reviewsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    reviewsRef.current?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
   };
 
-  if (loading) {
-    return <Layout><ProductSkeleton /></Layout>;
-  }
+  // ── Loading / error states ──────────────────────────────────────────────────
+  const notFound = Boolean((isNotFound || (error && !product)) && !isLoading);
+  const errorType = isNotFound ? "not_found" : "server_error";
 
-  if (notFound) {
+  if (isLoading) {
     return (
-      <Layout>
-        <div className="flex flex-col items-center justify-center min-h-[60vh] px-4 text-center">
-          <AlertCircle className="w-12 h-12 text-rose-500 mb-4" />
-          <h2 className="text-xl font-extrabold text-slate-900 dark:text-white mb-2">
-            {errorType === "server_error" ? "خطأ في الاتصال" : "المنتج غير موجود"}
-          </h2>
-          <button
-            type="button"
-            onClick={() => (errorType === "server_error" ? window.location.reload() : navigate("/"))}
-            className="mt-4 px-6 py-2.5 bg-gold-600 text-white font-bold rounded-xl text-sm"
-          >
-            {errorType === "server_error" ? "إعادة المحاولة" : "العودة للرئيسية"}
-          </button>
-        </div>
+      <Layout homeMarketplace hideMobileHeader>
+        <PageShell><ProductSkeleton /></PageShell>
       </Layout>
     );
   }
 
-  const galleryImages = product.images?.length > 0
-    ? product.images.map((img) => img.url)
-    : (product.imageUrl ? [product.imageUrl] : ["https://images.unsplash.com/photo-1560472355-536de3962603?w=1000&q=80"]);
+  if (notFound || !product) {
+    return (
+      <Layout homeMarketplace hideMobileHeader>
+        <SEO title={t("product.notFoundTitle")} description={t("product.notFoundDesc")} noIndex />
+        <PageShell>
+          <div className="flex min-h-[60vh] flex-col items-center justify-center px-6 text-center">
+            <span className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-stone-100 text-stone-500 dark:bg-stone-800 dark:text-stone-300">
+              <AlertCircle className="h-8 w-8" aria-hidden="true" />
+            </span>
+            <h1 className="text-xl font-extrabold text-stone-900 dark:text-white">
+              {errorType === "server_error" ? t("product.connectionError") : t("product.notFoundTitle")}
+            </h1>
+            {errorType === "not_found" && <p className={`mt-2 text-sm ${MUTED_TEXT}`}>{t("product.notFoundDesc")}</p>}
+            <button
+              type="button"
+              onClick={() => (errorType === "server_error" ? window.location.reload() : navigate("/"))}
+              className={`mt-6 inline-flex min-h-12 items-center justify-center rounded-xl px-8 text-sm font-extrabold ${INK_BUTTON} ${FOCUS_RING}`}
+            >
+              {errorType === "server_error" ? t("product.retry") : t("product.backHome")}
+            </button>
+          </div>
+        </PageShell>
+      </Layout>
+    );
+  }
 
-  const safeIndex = Math.min(selectedImageIndex, galleryImages.length - 1);
-  const activeImageRawUrl = galleryImages[safeIndex];
-  const activeImageUrl = brokenGalleryUrls.has(activeImageRawUrl)
-    ? getRawCloudinaryUrl(activeImageRawUrl)
-    : getOptimizedImageUrl(activeImageRawUrl, IMAGE_WIDTHS.DETAIL);
 
-  const handleGalleryImageError = (url) => {
-    setBrokenGalleryUrls((prev) => {
-      if (prev.has(url)) return prev;
-      const next = new Set(prev);
-      next.add(url);
-      return next;
-    });
-  };
-
-  const getGalleryThumbUrl = (url) => (
-    brokenGalleryUrls.has(url)
-      ? getRawCloudinaryUrl(url)
-      : getOptimizedImageUrl(url, 120)
-  );
+  // ── Derived view data ───────────────────────────────────────────────────────
   const productSchema = buildProductSchema(product);
   const categorySlug = product.category?.slug || product.categoryName;
+  const categoryUrl = product.categoryName ? `/category/${encodeURIComponent(categorySlug)}` : null;
+  const brand = product.brand?.name ? product.brand : null;
   const breadcrumbItems = [
-    { name: "الرئيسية", url: "/" },
-    { name: "الفئات", url: "/categories" },
-    ...(product.categoryName ? [{ name: product.categoryName, url: `/category/${encodeURIComponent(categorySlug)}` }] : []),
+    { name: t("nav.home"), url: "/" },
+    { name: t("nav.categories"), url: "/categories" },
+    ...(product.categoryName ? [{ name: product.categoryName, url: categoryUrl }] : []),
     { name: product.title },
   ];
 
+  const needsSelection = hasVariants && !selectionComplete;
+
+  const ctaState = addedToCart
+    ? "added"
+    : needsSelection
+      ? (available ? "choose" : "unavailable")
+      : stock <= 0
+        ? "unavailable"
+        : "add";
+
+  const ctaLabel = {
+    added: t("product.added"),
+    unavailable: t("product.outOfStock"),
+    choose: missingGroups[0]
+      ? t("product.chooseOption", { name: missingGroups[0].name })
+      : t("product.chooseOptions"),
+    add: t("product.addToCart"),
+  }[ctaState];
+
+  const total = finalPrice * quantity;
+
   const trustItems = [
-    storeInfo?.shippingOfferText ? { icon: Truck, text: storeInfo.shippingOfferText } : null,
-    productWhatsAppUrl ? { icon: MessageCircle, text: "دعم سريع عبر واتساب" } : null,
-    displayStock > 0 ? { icon: ShieldCheck, text: "متوفر للطلب" } : null,
+    shippingOfferText ? { icon: Truck, text: shippingOfferText } : null,
+    productWhatsAppUrl ? { icon: WhatsAppIcon, text: t("product.whatsappSupport") } : null,
+    available && selectionComplete ? { icon: ShieldCheck, text: t("product.inStock") } : null,
   ].filter(Boolean);
 
-  const descPreview = product.description?.length > 180 && !descExpanded
-    ? `${product.description.slice(0, 180).trim()}...`
-    : product.description;
+  const chipBase = "px-1.5 py-0.5 text-[10px] font-semibold rounded-sm";
+  const stockChip = needsSelection ? (
+    <span className={`${chipBase} bg-stone-100 text-stone-500 dark:bg-stone-800 dark:text-stone-400`}>{t("product.chooseOptions")}</span>
+  ) : !available ? (
+    <span className={`${chipBase} bg-stone-100 text-stone-500 dark:bg-stone-800 dark:text-stone-400`}>{t("product.outOfStock")}</span>
+  ) : low ? (
+    <span className={`${chipBase} border border-amber-200/70 bg-amber-50 text-amber-800`}>{t("product.lowStock", { count: stock })}</span>
+  ) : (
+    <span className={`${chipBase} border border-emerald-200/70 bg-emerald-50 text-emerald-700`}>
+      {product.showStock !== false ? t("product.remaining", { count: stock }) : t("product.inStock")}
+    </span>
+  );
 
-  const purchaseBlock = (
-    <div className="flex flex-col">
-      <div className="flex items-start justify-between gap-3 mb-2">
-        <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white leading-snug flex-1">
-          {product.title}
-        </h1>
-        <div className="flex items-center gap-1 flex-shrink-0">
-          <button
-            type="button"
-            onClick={() => toggleFavorite(product)}
-            className={`p-2 rounded-lg border transition-colors ${
-              isFavorite(product.id)
-                ? "border-rose-200 text-rose-500 bg-rose-50 dark:bg-rose-900/20"
-                : "border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-500"
-            }`}
-            aria-label="المفضلة"
-          >
-            <Heart className="w-4 h-4" fill={isFavorite(product.id) ? "currentColor" : "none"} />
-          </button>
-          <button
-            type="button"
-            onClick={handleShare}
-            className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-gold-600 transition-colors"
-            aria-label="مشاركة"
-          >
-            <Share2 className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
+  const roundBtn = (extra = "") =>
+    `flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border transition-colors ${FOCUS_RING} ${extra}`;
 
-      {(reviewCount > 0 || avgRating > 0) && (
-        <div className="mb-3">
-          <CompactStarRating rating={avgRating} reviewCount={reviewCount} onReviewsClick={scrollToReviews} />
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-2 mb-4">
-        {hasDiscount && (
-          <span className="px-2 py-0.5 text-[11px] font-bold text-white bg-rose-500 rounded-md">
-            خصم {discountPercent}%
-          </span>
-        )}
-        {displayStock > 0 ? (
-          <span className="px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20 rounded-md border border-emerald-200/60 dark:border-emerald-800/40">
-            متوفر
-          </span>
-        ) : (
-          <span className="px-2 py-0.5 text-[11px] font-semibold text-slate-500 bg-slate-100 dark:bg-slate-800 rounded-md">
-            نفد المخزون
-          </span>
-        )}
-        {product.isPromoted && (
-          <span className="px-2 py-0.5 text-[11px] font-semibold text-gold-700 dark:text-gold-300 bg-gold-50 dark:bg-gold-900/20 rounded-md">
-            منتج مميز
-          </span>
-        )}
-      </div>
-
-      <div className="mb-5">
-        <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-          {formatPrice(finalPrice, product.currency)}
-        </div>
-        {hasDiscount && (
-          <>
-            <div className="text-sm text-slate-400 line-through mt-0.5">
-              {formatPrice(displayPrice, product.currency)}
-            </div>
-            <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 mt-1">
-              وفر {formatPrice(savingsAmount, product.currency)}
-            </div>
-          </>
-        )}
-        {!hasDiscount && product.hasVariants && (
-          <p className="text-xs text-slate-500 mt-1">يبدأ من هذا السعر</p>
-        )}
-      </div>
-
-      {product.hasVariants && product.variants?.length > 0 && (
-        <div className="mb-4">
-          <p className="text-sm font-bold text-slate-900 dark:text-white mb-1">الخيارات</p>
-          <p className="text-xs text-slate-500 mb-2">اختر الخيار المناسب</p>
-          <div className="flex flex-wrap gap-2">
-            {product.variants.map((variant) => {
-              const label = getVariantLabel(variant);
-              const isSelected = selectedVariantId === variant.id;
-              const isOutOfStock = variant.stockQuantity <= 0;
-              const vPrice = variant.discountPrice ?? variant.price;
-              return (
-                <button
-                  key={variant.id}
-                  type="button"
-                  disabled={isOutOfStock}
-                  onClick={() => setSelectedVariantId(variant.id)}
-                  className={`px-3 py-2 rounded-lg text-xs font-bold border transition-all ${
-                    isSelected
-                      ? "border-gold-500 bg-gold-50 dark:bg-gold-900/30 text-gold-800 dark:text-gold-200"
-                      : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-gold-300"
-                  } ${isOutOfStock ? "opacity-50 line-through" : ""}`}
-                >
-                  {label}
-                  <span className="block text-[10px] font-medium opacity-70 mt-0.5">
-                    {formatPrice(vPrice, product.currency)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      <div className="mb-5">
-        <p className="text-sm font-bold text-slate-900 dark:text-white mb-2">الكمية</p>
-        <div className="inline-flex items-center border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-            className="w-9 h-9 flex items-center justify-center text-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800"
-            aria-label="تقليل الكمية"
-          >
-            <Minus className="w-4 h-4" />
-          </button>
-          <span className="w-10 text-center text-sm font-bold text-slate-900 dark:text-white">{quantity}</span>
-          <button
-            type="button"
-            onClick={() => setQuantity((q) => Math.min(displayStock || 999, q + 1))}
-            disabled={quantity >= displayStock}
-            className="w-9 h-9 flex items-center justify-center text-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
-            aria-label="زيادة الكمية"
-          >
-            <Plus className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2.5 mb-4 lg:hidden">
+  const overlay = (
+    <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between p-2 lg:hidden">
+      <button type="button" onClick={handleBack} className={`pointer-events-auto ${ICON_BUTTON}`} aria-label={t("product.back")}>
+        <BackIcon className="h-5 w-5" aria-hidden="true" />
+      </button>
+      <div className="pointer-events-auto flex items-center gap-1.5">
         <button
           type="button"
-          onClick={handleAddToCart}
-          disabled={displayStock <= 0 || addedToCart}
-          className={`w-full h-12 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all ${
-            addedToCart
-              ? "bg-emerald-600 text-white"
-              : displayStock <= 0
-                ? "bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed"
-                : "bg-gold-600 text-white"
-          }`}
+          onClick={() => toggleFavorite(product)}
+          aria-pressed={favActive}
+          className={`${ICON_BUTTON} ${favActive ? "!text-rose-500" : ""}`}
+          aria-label={favActive ? t("product.removeFromFavorites") : t("product.addToFavorites")}
         >
-          {addedToCart ? <><Check className="w-5 h-5" /> تمت الإضافة للسلة</> : <><ShoppingCart className="w-5 h-5" /> أضف إلى السلة</>}
+          <Heart className="h-4 w-4" fill={favActive ? "currentColor" : "none"} aria-hidden="true" />
         </button>
-        {productWhatsAppUrl && (
-          <a
-            href={productWhatsAppUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full h-11 rounded-xl font-bold text-sm flex items-center justify-center gap-2 border border-[#25D366]/30 text-[#25D366]"
-          >
-            <MessageCircle className="w-4 h-4" />
-            اطلب الآن
-          </a>
-        )}
-      </div>
-
-      <div className="hidden lg:flex flex-col gap-2.5 mb-4">
-        <button
-          type="button"
-          onClick={handleAddToCart}
-          disabled={displayStock <= 0 || addedToCart}
-          className={`w-full h-12 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all ${
-            addedToCart
-              ? "bg-emerald-600 text-white"
-              : displayStock <= 0
-                ? "bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed"
-                : "bg-gold-600 hover:bg-gold-500 text-white shadow-md shadow-gold-600/20"
-          }`}
-        >
-          {addedToCart ? <><Check className="w-5 h-5" /> تمت الإضافة</> : <><ShoppingCart className="w-5 h-5" /> أضف إلى السلة</>}
+        <button type="button" onClick={handleShare} className={ICON_BUTTON} aria-label={t("product.share")}>
+          <Share2 className="h-4 w-4" aria-hidden="true" />
         </button>
-        {productWhatsAppUrl && (
-          <a
-            href={productWhatsAppUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full h-11 rounded-xl font-bold text-sm flex items-center justify-center gap-2 border border-[#25D366]/30 text-[#25D366] hover:bg-[#25D366]/10 transition-colors"
-          >
-            <MessageCircle className="w-4 h-4" />
-            اطلب الآن
-          </a>
-        )}
-      </div>
-
-      {trustItems.length > 0 && (
-        <div className="space-y-2 pt-1">
-          {trustItems.map(({ icon: Icon, text }) => (
-            <div key={text} className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
-              <Icon className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-              <span>{text}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="hidden lg:block mt-4">
-        <BannerRenderer placement="sidebar" className="w-full" />
+        <Link to="/cart" className={`relative ${ICON_BUTTON}`} aria-label={t("nav.cart")}>
+          <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+          {cartCount > 0 && (
+            <span className="absolute -end-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-stone-900 px-1 text-[10px] font-extrabold leading-none text-white" dir="ltr">
+              {cartCount > 99 ? "99+" : cartCount}
+            </span>
+          )}
+        </Link>
       </div>
     </div>
   );
 
-  const galleryBlock = (
-    <div className="w-full">
-      <div className="relative aspect-square rounded-xl overflow-hidden bg-bone-100 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70">
-        <img
-          src={activeImageUrl}
-          alt={product.title}
-          className="w-full h-full object-contain p-3 sm:p-4"
-          fetchPriority="high"
-          onError={() => handleGalleryImageError(activeImageRawUrl)}
-        />
-        {galleryImages.length > 1 && (
-          <>
-            <button
-              type="button"
-              onClick={() => setSelectedImageIndex((i) => (i - 1 + galleryImages.length) % galleryImages.length)}
-              className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 bg-white/90 dark:bg-slate-900/80 rounded-full flex items-center justify-center shadow-sm border border-slate-200/80 dark:border-slate-700"
-              aria-label="الصورة السابقة"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedImageIndex((i) => (i + 1) % galleryImages.length)}
-              className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 bg-white/90 dark:bg-slate-900/80 rounded-full flex items-center justify-center shadow-sm border border-slate-200/80 dark:border-slate-700"
-              aria-label="الصورة التالية"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex gap-1">
-              {galleryImages.map((_, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => setSelectedImageIndex(idx)}
-                  className={`rounded-full transition-all ${idx === safeIndex ? "w-4 h-1.5 bg-gold-500" : "w-1.5 h-1.5 bg-slate-300 dark:bg-slate-600"}`}
-                  aria-label={`صورة ${idx + 1}`}
-                />
-              ))}
-            </div>
-          </>
-        )}
-      </div>
-      {galleryImages.length > 1 && (
-        <div className="flex gap-2 mt-2 overflow-x-auto scrollbar-hide">
-          {galleryImages.map((url, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => setSelectedImageIndex(idx)}
-              className={`flex-shrink-0 w-14 h-14 rounded-lg overflow-hidden border-2 transition-all ${
-                idx === safeIndex ? "border-gold-400" : "border-slate-200 dark:border-slate-700 opacity-70"
-              }`}
-            >
-              <img
-                src={getGalleryThumbUrl(url)}
-                alt=""
-                className="w-full h-full object-contain bg-bone-50 dark:bg-slate-800 p-1"
-                onError={() => handleGalleryImageError(url)}
-              />
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+  const ctaClass = `flex min-h-12 w-full items-center justify-center gap-2 rounded-sm px-4 py-2.5 text-sm font-bold transition-all ${FOCUS_RING} ${
+    ctaState === "added"
+      ? "bg-emerald-600 text-white"
+      : ctaState === "unavailable"
+        ? "cursor-not-allowed bg-stone-200 text-stone-400 dark:bg-stone-800 dark:text-stone-500"
+        : "bg-stone-900 text-white hover:bg-stone-800 dark:bg-white dark:text-stone-900"
+  }`;
+
+  const waClass = `flex h-11 w-full items-center justify-center gap-2 rounded-sm bg-[#25D366] text-sm font-bold text-white transition-colors hover:bg-[#1fb855] ${FOCUS_RING}`;
 
   return (
-    <Layout>
+    <Layout homeMarketplace hideMobileHeader>
       <SEO
         title={product.title}
-        description={product.description?.substring(0, 160) || `تسوق ${product.title} على متجر طيب.`}
-        image={galleryImages[0]}
+        description={product.metaDescription || product.description?.substring(0, 160) || t("product.seoFallback", { title: product.title })}
+        image={galleryImages[0]?.url}
         type="product"
         canonicalPath={`/product/${product.slug}`}
         jsonLd={[productSchema]}
       />
 
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 pb-28 lg:pb-12">
-        <Breadcrumbs compact items={breadcrumbItems} />
-
-        <div className="flex flex-col lg:flex-row gap-5 lg:gap-8 lg:items-start">
-          <div className="w-full lg:w-[52%] order-1 lg:order-2">{galleryBlock}</div>
-          <div className="w-full lg:w-[48%] order-2 lg:order-1">{purchaseBlock}</div>
+      <div className="min-h-screen bg-white pb-28 dark:bg-stone-950 lg:pb-12">
+        <div className="mx-auto hidden max-w-6xl px-3 pt-3 sm:block sm:px-6 lg:px-8">
+          <Breadcrumbs compact items={breadcrumbItems} />
         </div>
 
-        <div className="mt-8 lg:mt-10 max-w-3xl">
-          {product.description && (
-            <div className="mb-6">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white mb-2 pb-2 border-b border-slate-200 dark:border-slate-700">
-                الوصف
-              </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
-                {descPreview}
-              </p>
-              {product.description.length > 180 && (
+        <div className="mx-auto max-w-6xl sm:px-6 lg:px-8">
+          <div className="flex flex-col gap-0 lg:flex-row lg:items-start lg:gap-8 lg:pt-4">
+            <div className="order-1 w-full lg:w-[52%]">
+              <ProductGallery
+                images={galleryImages}
+                activeIndex={activeIndex}
+                onIndexChange={setActiveIndex}
+                title={product.title}
+                isRtl={isRtl}
+                overlay={overlay}
+                resetKey={product.id}
+              />
+            </div>
+
+            <div className="order-2 flex w-full flex-col px-3 pt-3 sm:px-0 sm:pt-3 lg:w-[48%] lg:pt-0">
+              <div className="mb-3">
+                {(brand || product.categoryName) && (
+                  <p className="mb-1 flex flex-wrap items-center gap-x-2 text-[11px] font-bold text-stone-500 dark:text-stone-400">
+                    {brand && (
+                      <Link to={`/brand/${encodeURIComponent(brand.slug || brand.name)}`} className={`rounded-sm hover:underline ${FOCUS_RING}`}>{brand.name}</Link>
+                    )}
+                    {brand && product.categoryName && <span aria-hidden="true">·</span>}
+                    {product.categoryName && categoryUrl && (
+                      <Link to={categoryUrl} className={`rounded-sm hover:underline ${FOCUS_RING}`}>{product.categoryName}</Link>
+                    )}
+                  </p>
+                )}
+                <h1 className="text-base font-extrabold leading-snug text-stone-900 dark:text-white sm:text-lg">{product.title}</h1>
+
+                <div className="mt-2.5">
+                  <PriceBlock pricing={pricing} currency={product.currency} />
+                  <ExpandableDescription text={product.description} t={t} />
+                </div>
+              </div>
+
+              <div className="mb-3 hidden items-center gap-1 lg:flex">
                 <button
                   type="button"
-                  onClick={() => setDescExpanded((v) => !v)}
-                  className="mt-2 text-xs font-bold text-gold-600 dark:text-gold-400 hover:underline"
+                  onClick={() => toggleFavorite(product)}
+                  aria-pressed={favActive}
+                  className={roundBtn(favActive ? "border-rose-200 bg-rose-50 text-rose-500" : "border-stone-200 text-stone-500 hover:text-rose-500 dark:border-stone-700")}
+                  aria-label={favActive ? t("product.removeFromFavorites") : t("product.addToFavorites")}
                 >
-                  {descExpanded ? "عرض أقل" : "عرض المزيد"}
+                  <Heart className="h-4 w-4" fill={favActive ? "currentColor" : "none"} aria-hidden="true" />
+                </button>
+                <button type="button" onClick={handleShare} className={roundBtn("border-stone-200 text-stone-500 hover:text-stone-800 dark:border-stone-700")} aria-label={t("product.share")}>
+                  <Share2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              {reviewSummary.showRating && (
+                <button
+                  type="button"
+                  onClick={scrollToReviews}
+                  aria-label={`${t("product.goToReviews")} — ${t("product.ratingOutOf", { rating: reviewSummary.average.toFixed(1) })}`}
+                  className={`mb-3 inline-flex items-center gap-1.5 self-start rounded-sm text-start transition-opacity hover:opacity-80 ${FOCUS_RING}`}
+                >
+                  <Stars value={reviewSummary.average} className="h-3.5 w-3.5" />
+                  <span className="text-sm font-bold tabular-nums text-stone-800 dark:text-stone-200">{reviewSummary.average.toFixed(1)}</span>
+                  {reviewSummary.count > 0 && (
+                    <span className="text-xs text-stone-400">{t("product.reviewsCount", { count: reviewSummary.count })}</span>
+                  )}
                 </button>
               )}
-            </div>
-          )}
 
-          <div className="rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white/50 dark:bg-slate-900/30 px-4">
-            {product.attributes?.length > 0 && (
-              <AccordionSection title="المواصفات">
-                <div className="space-y-2">
-                  {product.attributes.map((attr, idx) => {
-                    const attrName = attr.categoryAttribute?.name || "مواصفة";
-                    let displayValue = attr.value;
-                    if (attr.categoryAttribute?.type === "BOOLEAN") {
-                      displayValue = attr.value === "true" || attr.value === "1" ? "نعم" : "لا";
-                    } else if (attr.categoryAttribute?.type === "MULTI_SELECT") {
-                      displayValue = attr.value.split(",").join("، ");
-                    }
-                    return (
-                      <div key={attr.id || idx} className="flex justify-between gap-4 text-xs sm:text-sm py-1 border-b border-slate-100 dark:border-slate-800 last:border-0">
-                        <span className="text-slate-500">{attrName}</span>
-                        <span className="font-medium text-slate-800 dark:text-slate-200 text-left" dir="auto">{displayValue}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </AccordionSection>
-            )}
-            {storeInfo?.shippingOfferText && (
-              <AccordionSection title="الشحن والتوصيل">{storeInfo.shippingOfferText}</AccordionSection>
-            )}
-          </div>
-
-          {(reviews.length > 0 || reviewCount > 0) && (
-            <section ref={reviewsRef} className="mt-8" id="reviews">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white mb-3">التقييمات</h2>
-              <div className="mb-4">
-                <CompactStarRating rating={avgRating} reviewCount={reviewCount} onReviewsClick={() => {}} />
+              <div className="mb-4 flex flex-wrap items-center gap-1.5">
+                {pricing.hasDiscount && (
+                  <span className={`${chipBase} bg-site-sale font-extrabold text-white`}><bdi dir="ltr">-{pricing.discountPercent}%</bdi></span>
+                )}
+                {stockChip}
               </div>
-              {reviews.length > 0 ? (
-                <div className="space-y-3">
-                  {reviews.map((review) => (
-                    <div key={review.id} className="p-3 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-slate-800/50">
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                          {review.user?.fullName || "عميل"}
-                        </span>
-                        <div className="flex items-center gap-0.5">
-                          {[1, 2, 3, 4, 5].map((i) => (
-                            <Star key={i} className={`w-3 h-3 ${i <= review.rating ? "text-gold-400 fill-gold-400" : "text-slate-300"}`} />
-                          ))}
-                        </div>
-                      </div>
-                      {review.title && <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">{review.title}</p>}
-                      {review.body && <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{review.body}</p>}
+
+              {hasVariants && (
+                <div className="mb-4">
+                  <ProductOptions
+                    containerRef={optionsRef}
+                    highlight={highlightOptions}
+                    currency={product.currency}
+                    variants={variants}
+                    optionGroups={optionGroups}
+                    isCascading={isCascading}
+                    optionSelections={optionSelections}
+                    flatVariantId={flatVariantId}
+                    onSelectOption={selectOption}
+                    onSelectFlat={selectFlatVariant}
+                    onClear={clearSelections}
+                    getVariantLabel={getVariantLabel}
+                  />
+                </div>
+              )}
+
+              <div className="mb-4">
+                <ProductInfoSections
+                  description=""
+                  specs={displaySpecs}
+                  sku={selectedVariant?.sku || (!hasVariants ? product.sku : "")}
+                  shippingText=""
+                />
+              </div>
+
+              <div className="mb-4 hidden flex-col gap-2 lg:flex">
+                <button
+                  type="button"
+                  onClick={handleAddToCart}
+                  disabled={ctaState === "unavailable" || ctaState === "added"}
+                  aria-disabled={ctaState === "unavailable" || ctaState === "added"}
+                  className={ctaClass}
+                >
+                  {ctaState === "added" ? <Check className="h-5 w-5 shrink-0" aria-hidden="true" /> : ctaState === "add" ? <ShoppingCart className="h-5 w-5 shrink-0" aria-hidden="true" /> : null}
+                  <span>{ctaLabel}</span>
+                  {ctaState === "add" && (
+                    <bdi className="font-semibold tabular-nums opacity-80">· {formatPrice(total, product.currency)}</bdi>
+                  )}
+                </button>
+                <OrderMethodSelector value={orderMethod} onChange={setOrderMethod} showPaymentOption={false} />
+                {orderMethod === "whatsapp" && productWhatsAppUrl ? (
+                  needsSelection ? (
+                    <button type="button" onClick={nudgeOptions} className={waClass}>
+                      <WhatsAppIcon className="h-4 w-4" />
+                      {t("product.orderViaWhatsapp")}
+                    </button>
+                  ) : (
+                    <a href={productWhatsAppUrl} target="_blank" rel="noopener noreferrer" className={waClass}>
+                      <WhatsAppIcon className="h-4 w-4" />
+                      {t("product.orderViaWhatsapp")}
+                    </a>
+                  )
+                ) : null}
+              </div>
+
+              {trustItems.length > 0 && (
+                <div className="mb-4 grid grid-cols-1 gap-2 border-y border-stone-100 py-3 dark:border-stone-800">
+                  {trustItems.map(({ icon: Icon, text }) => (
+                    <div key={text} className="flex items-center gap-2 text-xs text-stone-600 dark:text-stone-400">
+                      <Icon className="h-3.5 w-3.5 shrink-0 text-stone-500" />
+                      <span>{text}</span>
                     </div>
                   ))}
                 </div>
-              ) : (
-                <p className="text-xs text-slate-500">لا توجد تقييمات مكتوبة بعد.</p>
               )}
-            </section>
+
+              <BannerRenderer placement="sidebar" className="mb-4 w-full" />
+            </div>
+          </div>
+        </div>
+
+        <div className="mx-auto max-w-6xl px-3 sm:px-6 lg:px-8">
+          <BannerRenderer placement="product" className="mt-4 w-full" />
+        </div>
+
+        <div className="mx-auto mt-4 max-w-6xl px-3 sm:px-6 lg:px-8">
+          {shippingOfferText ? (
+            <details className="group border-y border-stone-100 dark:border-stone-800">
+              <summary className={`flex min-h-[44px] cursor-pointer list-none items-center justify-between py-3.5 text-sm font-extrabold text-stone-900 marker:hidden dark:text-white [&::-webkit-details-marker]:hidden ${FOCUS_RING}`}>
+                {t("product.shipping")}
+                <ChevronDown className="h-4 w-4 text-stone-400 transition-transform group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <p className="pb-4 text-sm leading-relaxed text-stone-600 dark:text-stone-300">{shippingOfferText}</p>
+            </details>
+          ) : null}
+
+          {reviewSummary.showRating && (
+            <div className="mt-6">
+              <ProductReviews summary={reviewSummary} sectionRef={reviewsRef} />
+            </div>
           )}
         </div>
 
-        <BannerRenderer placement="product" className="mt-8" />
-
         {product.categoryName && (
-          <div className="mt-8">
-            <RelatedProducts categoryName={product.categoryName} currentId={product.id} />
+          <div className="mx-auto mt-6 max-w-6xl px-3 pb-4 sm:px-6 lg:px-8">
+            <RelatedProducts categoryName={product.categoryName} currentId={product.id} title={t("product.related")} />
           </div>
         )}
       </div>
 
-      <div
-        className="lg:hidden fixed inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-700 px-3 py-2.5"
-        style={{ bottom: "calc(3.5rem + env(safe-area-inset-bottom))" }}
-      >
-        <div className="flex items-center gap-3 max-w-6xl mx-auto">
-          <div className="flex-1 min-w-0">
-            <p className="text-base font-black text-slate-900 dark:text-white truncate">
-              {formatPrice(finalPrice, product.currency)}
-            </p>
-            {hasDiscount && (
-              <p className="text-[10px] text-slate-400 line-through">{formatPrice(displayPrice, product.currency)}</p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={handleAddToCart}
-            disabled={displayStock <= 0 || addedToCart}
-            className={`flex-shrink-0 h-11 px-5 rounded-xl font-bold text-sm flex items-center gap-2 ${
-              addedToCart
-                ? "bg-emerald-600 text-white"
-                : displayStock <= 0
-                  ? "bg-slate-200 text-slate-400"
-                  : "bg-gold-600 text-white"
-            }`}
-          >
-            {addedToCart ? <Check className="w-4 h-4" /> : <ShoppingCart className="w-4 h-4" />}
-            {addedToCart ? "تمت الإضافة" : "أضف للسلة"}
-          </button>
+      <StickyBuyBar
+        pricing={pricing}
+        currency={product.currency}
+        quantity={quantity}
+        ctaState={ctaState}
+        ctaLabel={ctaLabel}
+        onCta={handleAddToCart}
+        whatsappUrl={productWhatsAppUrl}
+        onWhatsappNudge={needsSelection ? nudgeOptions : null}
+        favActive={favActive}
+        onToggleFavorite={() => toggleFavorite(product)}
+      />
+
+      <p className="sr-only" role="status" aria-live="polite">{addedToCart ? t("product.addedToCart") : ""}</p>
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{ bottom: "calc(var(--mobile-product-toast-offset, calc(var(--mobile-bottom-nav-offset, var(--mobile-nav-h, 0px)) + 4.5rem)))" }}
+          className="fixed start-1/2 z-50 flex max-w-[min(92vw,26rem)] -translate-x-1/2 items-center gap-4 rounded-sm bg-stone-900/95 px-4 py-2.5 text-sm font-medium text-white shadow-lg rtl:translate-x-1/2 lg:!bottom-8"
+        >
+          <span>{toast.message}</span>
+          {toast.action && (
+            <Link to={toast.action.to} className="shrink-0 font-extrabold text-gold-300 underline underline-offset-4">
+              {toast.action.label}
+            </Link>
+          )}
         </div>
-      </div>
+      )}
+
     </Layout>
   );
 };

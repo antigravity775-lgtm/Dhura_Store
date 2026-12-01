@@ -1,4 +1,5 @@
 const AuthService = require('../services/authService');
+const { deleteUserAccount } = require('../services/userDeletionService');
 const { ValidationError } = require('../middleware/errorMiddleware');
 
 class AccountController {
@@ -27,6 +28,7 @@ class AccountController {
         email: result.email,
         role: result.role,
         city: result.city,
+        preferredLanguage: result.preferredLanguage || 'ar',
         expiresIn: result.expiresIn,
         token: result.accessToken,
         accessToken: result.accessToken,
@@ -40,6 +42,7 @@ class AccountController {
       email: result.email,
       role: result.role,
       city: result.city,
+      preferredLanguage: result.preferredLanguage || 'ar',
       expiresIn: result.expiresIn
     };
   }
@@ -227,6 +230,41 @@ class AccountController {
       res.clearCookie('refresh_token', refreshClearOptions);
 
       res.status(200).json({ message: 'تم تغيير كلمة المرور بنجاح' });
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  /**
+   * Permanently delete (or anonymize) the authenticated user's account
+   * DELETE /api/account
+   */
+  async deleteAccount(req, res) {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401);
+        throw new Error('Unauthorized');
+      }
+
+      const refreshToken = req.cookies?.refresh_token || req.body?.refreshToken;
+      await this.authService.revokeRefreshToken(refreshToken);
+      await this.authService.revokeAllUserTokens(userId);
+
+      const { password } = req.body;
+      const result = await deleteUserAccount(userId, { password, viaAdmin: false });
+
+      const { maxAge: _accessMaxAge, ...accessClearOptions } = this.getAccessCookieOptions();
+      const { maxAge: _refreshMaxAge, ...refreshClearOptions } = this.getRefreshCookieOptions();
+      res.clearCookie('auth_token', accessClearOptions);
+      res.clearCookie('refresh_token', refreshClearOptions);
+
+      if (this.wantsTokensInBody(req)) {
+        res.status(200).json({ success: true, mode: result.mode });
+        return;
+      }
+
+      res.status(204).send();
     } catch (error) {
       throw error;
     }

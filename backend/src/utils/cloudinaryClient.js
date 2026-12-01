@@ -8,20 +8,54 @@ cloudinary.config({
 
 /**
  * Upload a file buffer to Cloudinary.
- * @param {Buffer} buffer - The file buffer from multer memory storage
- * @param {string} folder  - The Cloudinary folder to upload into (e.g. 'products', 'categories')
- * @returns {Promise<string>} The secure Cloudinary URL
+ * @param {Buffer} buffer
+ * @param {string|object} folderOrOptions - folder name or { folder, format, preserveFormat }
+ * @returns {Promise<string>} secure URL
  */
-function uploadBuffer(buffer, folder = 'uploads') {
+function uploadBuffer(buffer, folderOrOptions = 'uploads') {
+  const options = typeof folderOrOptions === 'string'
+    ? { folder: folderOrOptions }
+    : { folder: 'uploads', ...folderOrOptions };
+
+  const uploadOptions = {
+    folder: options.folder,
+    resource_type: 'image',
+    quality: 'auto',
+  };
+
+  if (options.preserveFormat || options.format === 'png') {
+    uploadOptions.format = 'png';
+  } else if (options.format) {
+    uploadOptions.format = options.format;
+  } else {
+    uploadOptions.format = 'jpg';
+  }
+
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
-      { folder, resource_type: 'image', format: 'jpg', quality: 'auto' },
+      uploadOptions,
       (error, result) => {
         if (error) return reject(error);
         resolve(result.secure_url);
-      }
+      },
     );
     stream.end(buffer);
+  });
+}
+
+/**
+ * Upload a local file path to Cloudinary (preserves PNG transparency).
+ * @param {string} filePath
+ * @param {{ folder?: string, publicId?: string }} options
+ */
+function uploadFile(filePath, options = {}) {
+  const { folder = 'site-assets', publicId } = options;
+  return cloudinary.uploader.upload(filePath, {
+    folder,
+    public_id: publicId,
+    resource_type: 'image',
+    format: 'png',
+    overwrite: true,
   });
 }
 
@@ -61,4 +95,4 @@ async function deleteByUrl(url) {
   }
 }
 
-module.exports = { uploadBuffer, deleteByUrl };
+module.exports = { uploadBuffer, uploadFile, deleteByUrl };

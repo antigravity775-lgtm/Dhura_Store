@@ -1,12 +1,16 @@
 const Joi = require('joi');
 
+const preferredLanguageField = Joi.string().valid('ar', 'en').optional().messages({
+  'any.only': 'اللغة المدعومة هي العربية أو الإنجليزية فقط'
+});
+
 const registerSchema = Joi.object({
-  fullName: Joi.string().min(3).max(100).required().messages({
+  fullName: Joi.string().trim().min(3).max(100).required().messages({
     'string.empty': 'الاسم الكامل مطلوب',
     'string.min': 'الاسم يجب أن يكون 3 أحرف على الأقل',
     'any.required': 'الاسم الكامل مطلوب'
   }),
-  phoneNumber: Joi.string().required().messages({
+  phoneNumber: Joi.string().trim().required().messages({
     'string.empty': 'رقم الهاتف مطلوب',
     'any.required': 'رقم الهاتف مطلوب'
   }),
@@ -16,16 +20,19 @@ const registerSchema = Joi.object({
     'string.min': 'كلمة المرور يجب أن تكون 8 أحرف على الأقل',
     'any.required': 'كلمة المرور مطلوبة'
   }),
-  city: Joi.string().required().messages({
+  city: Joi.string().trim().required().messages({
     'string.empty': 'المدينة مطلوبة',
     'any.required': 'المدينة مطلوبة'
   }),
-  address: Joi.string().min(5).max(500).allow('', null).optional().messages({
+  address: Joi.string().trim().min(5).max(500).required().messages({
+    'string.empty': 'العنوان التفصيلي مطلوب',
     'string.min': 'العنوان يجب أن يكون 5 أحرف على الأقل',
+    'any.required': 'العنوان التفصيلي مطلوب'
   }),
-  locationUrl: Joi.string().uri().allow('', null).optional().messages({
+  locationUrl: Joi.string().trim().uri().allow('', null).optional().messages({
     'string.uri': 'رابط خريطة Google غير صالح'
-  })
+  }),
+  preferredLanguage: preferredLanguageField
 });
 
 const loginSchema = Joi.object({
@@ -40,6 +47,7 @@ const updateProfileSchema = Joi.object({
   city: Joi.string().allow('', null).optional(),
   address: Joi.string().min(5).max(500).allow('', null).optional(),
   locationUrl: Joi.string().uri().allow('', null).optional(),
+  preferredLanguage: preferredLanguageField,
   userId: Joi.string().optional()
 });
 
@@ -50,4 +58,17 @@ const changePasswordSchema = Joi.object({
   })
 });
 
-module.exports = { registerSchema, loginSchema, updateProfileSchema, changePasswordSchema };
+const deleteAccountSchema = Joi.object({
+  password: Joi.string().required().messages({
+    'any.required': 'كلمة المرور مطلوبة لتأكيد حذف الحساب',
+    'string.empty': 'كلمة المرور مطلوبة لتأكيد حذف الحساب'
+  })
+});
+
+module.exports = {
+  registerSchema,
+  loginSchema,
+  updateProfileSchema,
+  changePasswordSchema,
+  deleteAccountSchema
+};

@@ -1,7 +1,30 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import * as api from '../services/api';
+import i18n from '../i18n';
+import { applyDocumentDirection, normalizeLocale, persistLocale } from '../i18n/localeUtils';
 
 const AuthContext = createContext(null);
+
+function applyLanguageFromAuth(preferredLanguage) {
+  const lng = normalizeLocale(preferredLanguage || i18n.language);
+  i18n.changeLanguage(lng);
+  applyDocumentDirection(lng);
+  persistLocale(lng);
+}
+
+function mapUser(profile) {
+  return {
+    id: profile.id,
+    fullName: profile.fullName,
+    phoneNumber: profile.phoneNumber,
+    email: profile.email,
+    city: profile.city,
+    address: profile.address,
+    locationUrl: profile.locationUrl,
+    role: profile.role,
+    preferredLanguage: profile.preferredLanguage || 'ar',
+  };
+}
 
 export const useAuth = () => {
   const ctx = useContext(AuthContext);
@@ -16,16 +39,9 @@ export const AuthProvider = ({ children }) => {
   const checkAuthStatus = useCallback(async () => {
     try {
       const profile = await api.getProfile();
-      setUser({
-        id: profile.id,
-        fullName: profile.fullName,
-        phoneNumber: profile.phoneNumber,
-        email: profile.email,
-        city: profile.city,
-        address: profile.address,
-        locationUrl: profile.locationUrl,
-        role: profile.role,
-      });
+      const mapped = mapUser(profile);
+      setUser(mapped);
+      applyLanguageFromAuth(mapped.preferredLanguage);
     } catch (err) {
       // Only log the user out on explicit authentication failures (401/403).
       // Network errors, 500s, or Prisma errors must NOT clear a valid session.
@@ -43,9 +59,9 @@ export const AuthProvider = ({ children }) => {
     checkAuthStatus();
   }, [checkAuthStatus]);
 
-  const login = async (phoneNumber, password) => {
+  const login = useCallback(async (phoneNumber, password) => {
     const result = await api.login(phoneNumber, password);
-    setUser({
+    const mapped = {
       id: result.userId,
       fullName: result.fullName,
       email: result.email,
@@ -53,15 +69,18 @@ export const AuthProvider = ({ children }) => {
       city: result.city,
       address: result.address,
       locationUrl: result.locationUrl,
-    });
+      preferredLanguage: result.preferredLanguage || 'ar',
+    };
+    setUser(mapped);
+    applyLanguageFromAuth(mapped.preferredLanguage);
     localStorage.setItem('user_name', result.fullName);
     localStorage.setItem('user_id', result.userId);
     return result;
-  };
+  }, []);
 
-  const register = async (data) => {
+  const register = useCallback(async (data) => {
     const result = await api.register(data);
-    setUser({
+    const mapped = {
       id: result.userId,
       fullName: result.fullName,
       email: result.email,
@@ -69,13 +88,16 @@ export const AuthProvider = ({ children }) => {
       city: result.city,
       address: result.address,
       locationUrl: result.locationUrl,
-    });
+      preferredLanguage: result.preferredLanguage || data.preferredLanguage || 'ar',
+    };
+    setUser(mapped);
+    applyLanguageFromAuth(mapped.preferredLanguage);
     localStorage.setItem('user_name', result.fullName);
     localStorage.setItem('user_id', result.userId);
     return result;
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
       await api.logout();
     } catch (e) {
@@ -84,16 +106,29 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem('user_name');
     localStorage.removeItem('user_id');
     setUser(null);
-  };
+  }, []);
 
   const isAuthenticated = !!user;
   const isBuyer = user?.role === 'Buyer' || user?.role === 'Admin';
   const isAdmin = user?.role === 'Admin';
 
+  const value = useMemo(
+    () => ({
+      user,
+      loading,
+      login,
+      register,
+      logout,
+      isAuthenticated,
+      isBuyer,
+      isAdmin,
+      checkAuthStatus,
+    }),
+    [user, loading, login, register, logout, isAuthenticated, isBuyer, isAdmin, checkAuthStatus],
+  );
+
   return (
-    <AuthContext.Provider
-      value={{ user, loading, login, register, logout, isAuthenticated, isBuyer, isAdmin, checkAuthStatus }}
-    >
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

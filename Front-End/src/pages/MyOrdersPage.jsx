@@ -1,9 +1,10 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Package, Loader2, Calendar, MapPin, CreditCard, ShoppingBag, ArrowRight, AlertCircle, Clock, CheckCircle, XCircle, Truck, ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react';
 import Layout from '../components/Layout';
 import * as api from '../services/api';
+import { orderStatusClasses, themeStatusError } from '../config/themeTokens';
 
 function resolveOrderCurrency(order) {
   const itemCurrency = order?.orderItems?.[0]?.product?.currency;
@@ -12,12 +13,12 @@ function resolveOrderCurrency(order) {
 }
 
 const statusConfig = {
-  Pending: { label: 'قيد الانتظار', color: 'bg-yellow-100 text-yellow-700 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-400 dark:border-yellow-800', icon: Clock },
-  Confirmed: { label: 'تم التأكيد', color: 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800', icon: ShieldCheck },
-  Processing: { label: 'جاري التجهيز', color: 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-400 dark:border-blue-800', icon: Package },
-  Shipped: { label: 'تم الشحن', color: 'bg-gold-100 text-gold-700 border-gold-200 dark:bg-gold-900/30 dark:text-gold-400 dark:border-gold-800', icon: Truck },
-  Delivered: { label: 'تم التوصيل', color: 'bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-400 dark:border-green-800', icon: CheckCircle },
-  Cancelled: { label: 'ملغي', color: 'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800', icon: XCircle },
+  Pending: { label: 'قيد الانتظار', color: orderStatusClasses.Pending, icon: Clock },
+  Confirmed: { label: 'تم التأكيد', color: orderStatusClasses.Confirmed, icon: ShieldCheck },
+  Processing: { label: 'جاري التجهيز', color: orderStatusClasses.Processing, icon: Package },
+  Shipped: { label: 'تم الشحن', color: orderStatusClasses.Shipped, icon: Truck },
+  Delivered: { label: 'تم التوصيل', color: orderStatusClasses.Delivered, icon: CheckCircle },
+  Cancelled: { label: 'ملغي', color: orderStatusClasses.Cancelled, icon: XCircle },
 };
 
 const MyOrdersPage = () => {
@@ -74,7 +75,7 @@ const MyOrdersPage = () => {
         </div>
 
         {error && (
-          <div className="mb-6 flex items-center gap-2 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 text-sm font-medium px-4 py-3 rounded-xl">
+          <div className={`mb-6 flex items-center gap-2 ${themeStatusError} text-sm font-medium px-4 py-3 rounded-xl`}>
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>{error}</span>
           </div>

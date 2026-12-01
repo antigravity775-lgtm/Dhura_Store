@@ -9,6 +9,7 @@ const createProductSchema = Joi.object({
   stockQuantity: Joi.number().integer().min(0).required(),
   categoryId: Joi.string().guid({ version: ['uuidv4', 'uuidv5'] }).required(),
   isPromoted: Joi.boolean().optional(),
+  isTrending: Joi.boolean().optional(),
   imageUrls: Joi.array().items(Joi.string().uri().allow(null, '')).max(5).optional(),
   discountPrice: Joi.number().positive().allow(null, '').optional(),
   promotionLabel: Joi.string().allow(null, '').optional(),
@@ -19,6 +20,9 @@ const createProductSchema = Joi.object({
   metaTitle: Joi.string().allow(null, '').optional(),
   metaDescription: Joi.string().allow(null, '').optional(),
   brandId: Joi.string().guid({ version: ['uuidv4', 'uuidv5'] }).allow(null).optional(),
+  scentIds: Joi.array().items(
+    Joi.string().guid({ version: ['uuidv4', 'uuidv5'] })
+  ).optional(),
   isHidden: Joi.boolean().optional(), // legacy support
   images: Joi.array().items(Joi.object({
     url: Joi.string().uri().required(),
@@ -35,6 +39,7 @@ const createProductSchema = Joi.object({
     stockQuantity: Joi.number().integer().min(0).required(),
     isActive: Joi.boolean().optional(),
     sortOrder: Joi.number().integer().min(0).optional(),
+    imageUrl: Joi.string().uri().allow(null, '').optional(),
     attributes: Joi.array().items(Joi.object({
       categoryAttributeId: Joi.string().guid({ version: ['uuidv4', 'uuidv5'] }).required(),
       value: Joi.alternatives().try(Joi.string(), Joi.number(), Joi.boolean()).required(),

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import {
   Users,
@@ -29,14 +29,16 @@ import {
   Bar,
 } from 'recharts';
 import * as api from '../../services/api';
+import { orderStatusClasses } from '../../config/themeTokens';
+import { AdminDashboardSkeleton } from './AdminUI';
 
 const STATUS_LABELS = {
-  Pending: { label: 'قيد الانتظار', color: 'bg-amber-500/15 text-amber-700 dark:text-amber-300' },
-  Confirmed: { label: 'مؤكد', color: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' },
-  Processing: { label: 'جاري التجهيز', color: 'bg-blue-500/15 text-blue-700 dark:text-blue-300' },
-  Shipped: { label: 'تم الشحن', color: 'bg-gold-500/15 text-gold-700 dark:text-gold-300' },
-  Delivered: { label: 'تم التوصيل', color: 'bg-green-500/15 text-green-700 dark:text-green-300' },
-  Cancelled: { label: 'ملغي', color: 'bg-rose-500/15 text-rose-700 dark:text-rose-300' },
+  Pending: { label: 'قيد الانتظار', color: orderStatusClasses.Pending },
+  Confirmed: { label: 'مؤكد', color: orderStatusClasses.Confirmed },
+  Processing: { label: 'جاري التجهيز', color: orderStatusClasses.Processing },
+  Shipped: { label: 'تم الشحن', color: orderStatusClasses.Shipped },
+  Delivered: { label: 'تم التوصيل', color: orderStatusClasses.Delivered },
+  Cancelled: { label: 'ملغي', color: orderStatusClasses.Cancelled },
 };
 
 function formatCurrency(value) {
@@ -94,6 +96,13 @@ const QuickAction = ({ action, onClick }) => (
 );
 
 const AdminDashboardTab = ({ stats, statsLoading, orders, onNavigateTab, userName }) => {
+  const [chartsReady, setChartsReady] = useState(false);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setChartsReady(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+
   const chartData = useMemo(() => {
     const last7Days = [...Array(7)].map((_, i) => {
       const d = new Date();
@@ -135,12 +144,12 @@ const AdminDashboardTab = ({ stats, statsLoading, orders, onNavigateTab, userNam
 
   if (statsLoading) {
     return (
-      <div className="flex flex-col items-center justify-center py-24 gap-4">
-        <div className="relative">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-gold-400 to-gold-600 animate-pulse" />
-          <Loader2 className="w-8 h-8 text-white absolute inset-0 m-auto animate-spin" />
-        </div>
-        <p className="text-sm font-medium text-slate-500">جاري تحميل لوحة التحكم...</p>
+      <div className="space-y-4">
+        <AdminDashboardSkeleton />
+        <p className="text-center text-xs text-slate-400 dark:text-slate-500 flex items-center justify-center gap-2 pb-4">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-gold-500" />
+          جاري تحميل الإحصائيات...
+        </p>
       </div>
     );
   }
@@ -289,6 +298,7 @@ const AdminDashboardTab = ({ stats, statsLoading, orders, onNavigateTab, userNam
               </div>
             </div>
             <div className="h-[260px] w-full" dir="ltr">
+              {chartsReady ? (
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
                   <defs>
@@ -307,6 +317,11 @@ const AdminDashboardTab = ({ stats, statsLoading, orders, onNavigateTab, userNam
                   <Area type="monotone" dataKey="revenue" stroke="#A63B54" strokeWidth={2.5} fill="url(#adminRevenueGrad)" />
                 </AreaChart>
               </ResponsiveContainer>
+              ) : (
+                <div className="h-full flex items-center justify-center">
+                  <Loader2 className="w-6 h-6 text-gold-500 animate-spin" />
+                </div>
+              )}
             </div>
           </div>
 
@@ -321,6 +336,7 @@ const AdminDashboardTab = ({ stats, statsLoading, orders, onNavigateTab, userNam
               </div>
             </div>
             <div className="h-[220px] w-full" dir="ltr">
+              {chartsReady ? (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#334155" opacity={0.15} />
@@ -334,6 +350,11 @@ const AdminDashboardTab = ({ stats, statsLoading, orders, onNavigateTab, userNam
                   <Bar dataKey="orders" fill="#10b981" radius={[6, 6, 0, 0]} maxBarSize={40} />
                 </BarChart>
               </ResponsiveContainer>
+              ) : (
+                <div className="h-full flex items-center justify-center">
+                  <Loader2 className="w-6 h-6 text-emerald-500 animate-spin" />
+                </div>
+              )}
             </div>
           </div>
         </div>

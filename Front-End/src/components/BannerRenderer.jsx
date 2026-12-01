@@ -5,14 +5,15 @@
  * rotating announcement bar, per-popup dismiss, and mobile image variants.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
-import useSWR from 'swr';
+import { useBanners } from '../hooks/useBanners';
 import * as api from '../services/api';
 import BannerPreview from '../pages/admin/banners/BannerPreview';
 import BannerCarousel from './banners/BannerCarousel';
 import AnnouncementBar from './banners/AnnouncementBar';
+import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import {
   useIsMobile,
   filterVisibleBanners,
@@ -24,23 +25,98 @@ import {
 } from './banners/bannerUtils';
 
 const PLACEMENT_DEFAULTS = {
-  promo_home: { className: 'w-full my-4 sm:my-5', autoPlayMs: 5500 },
-  category: { className: 'w-full my-4 sm:my-5', autoPlayMs: 5500 },
-  footer: { className: 'w-full my-4', autoPlayMs: 6000 },
-  product: { className: 'w-full my-6', autoPlayMs: 5500 },
+  promo_home: { className: 'w-full my-2 sm:my-3', autoPlayMs: 4500 },
+  category: { className: 'w-full my-2 sm:my-3', autoPlayMs: 4500 },
+  footer: { className: 'w-full my-2', autoPlayMs: 5500 },
+  product: { className: 'w-full my-4', autoPlayMs: 4500 },
   sidebar: { className: 'w-full', autoPlayMs: 6000 },
 };
+
+function PopupBannerDialog({
+  banner,
+  isMobile,
+  popupIndex,
+  popupCount,
+  onDismiss,
+  onCtaClick,
+}) {
+  const dialogRef = useRef(null);
+  const titleId = `popup-banner-title-${banner.id}`;
+  const descriptionId = `popup-banner-desc-${banner.id}`;
+  const dialogLabel = banner.title || 'بانر ترويجي';
+  const dialogDescription = banner.subtitle || banner.description || '';
+
+  useAccessibleDialog({
+    isOpen: true,
+    onClose: onDismiss,
+    containerRef: dialogRef,
+  });
+
+  return (
+    <AnimatePresence>
+      <motion.div
+        key={banner.id}
+        className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 teeb-motion-carousel"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={onDismiss}
+        aria-hidden="true"
+      >
+        <motion.div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          aria-describedby={dialogDescription ? descriptionId : undefined}
+          tabIndex={-1}
+          className="relative w-full max-w-md teeb-motion-carousel outline-none"
+          initial={{ scale: 0.92, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={{ scale: 0.92, opacity: 0 }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <span id={titleId} className="sr-only">{dialogLabel}</span>
+          {dialogDescription ? (
+            <span id={descriptionId} className="sr-only">{dialogDescription}</span>
+          ) : null}
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="absolute top-3 left-3 z-10 min-w-[44px] min-h-[44px] rounded-full bg-black/40 text-white flex items-center justify-center hover:bg-black/60 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+            aria-label="إغلاق"
+          >
+            <X className="w-4 h-4" />
+          </button>
+          {banner.ctaUrl ? (
+            <a
+              href={banner.ctaUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onCtaClick}
+            >
+              <BannerPreview banner={banner} placement="popup" isMobile={isMobile} />
+            </a>
+          ) : (
+            <BannerPreview banner={banner} placement="popup" isMobile={isMobile} />
+          )}
+          {popupCount > 1 && (
+            <p className="text-center text-xs text-white/70 mt-2" aria-live="polite">
+              {popupIndex + 1} / {popupCount}
+            </p>
+          )}
+        </motion.div>
+      </motion.div>
+    </AnimatePresence>
+  );
+}
 
 export default function BannerRenderer({ placement, className: classNameProp, overlay = false }) {
   const isMobile = useIsMobile();
   const [dismissedPopups, setDismissedPopups] = useState(() => getDismissedPopups());
   const [popupIndex, setPopupIndex] = useState(0);
 
-  const { data: banners, isLoading } = useSWR(
-    `banners-${placement}`,
-    () => api.getBanners(placement),
-    { revalidateOnFocus: false, dedupingInterval: 10000 }
-  );
+  const { banners, isLoading } = useBanners(placement);
 
   const visibleBanners = useMemo(
     () => filterVisibleBanners(banners, isMobile),
@@ -57,10 +133,10 @@ export default function BannerRenderer({ placement, className: classNameProp, ov
   const defaults = PLACEMENT_DEFAULTS[placement] || { className: 'w-full my-4', autoPlayMs: 5500 };
   const className = classNameProp || defaults.className;
 
-  // Single-banner impression tracking (announcement/popup handle their own)
+  // Single-banner impression tracking (ticker/announcement/popup handle their own)
   const singleBanner = visibleBanners.length === 1 ? visibleBanners[0] : null;
   useEffect(() => {
-    if (!singleBanner || placement === 'announcement' || placement === 'popup') return;
+    if (!singleBanner || placement === 'announcement' || placement === 'ticker' || placement === 'popup') return;
     const tracked = getTrackedSet(BANNER_IMPRESSION_KEY);
     if (tracked.has(singleBanner.id)) return;
     markTracked(singleBanner.id, BANNER_IMPRESSION_KEY);
@@ -90,12 +166,10 @@ export default function BannerRenderer({ placement, className: classNameProp, ov
   }, [popupBanner?.id]);
 
   if (isLoading) {
-    if (placement === 'announcement') {
-      return <div className="w-full h-10 bg-gold-500/20 animate-pulse" aria-hidden="true" />;
-    }
-    if (placement === 'popup') return null;
+    // No ticker/announcement pulse bar — looks like a broken header strip on first paint
+    if (placement === 'announcement' || placement === 'ticker' || placement === 'popup') return null;
     return (
-      <div className={`${className} aspect-[4/1] rounded-2xl bg-slate-200 dark:bg-slate-800 animate-pulse`} aria-hidden="true" />
+      <div className={`${className} aspect-[2.2/1] sm:aspect-[3.5/1] rounded-lg sm:rounded-xl bg-slate-200 dark:bg-slate-800 animate-pulse`} aria-hidden="true" />
     );
   }
 
@@ -105,54 +179,32 @@ export default function BannerRenderer({ placement, className: classNameProp, ov
   if (placement === 'popup') {
     if (!popupBanner) return null;
     return (
-      <AnimatePresence>
-        <motion.div
-          key={popupBanner.id}
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={handlePopupDismiss}
-        >
-          <motion.div
-            className="relative w-full max-w-md"
-            initial={{ scale: 0.92, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0.92, opacity: 0 }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={handlePopupDismiss}
-              className="absolute top-3 left-3 z-10 w-8 h-8 rounded-full bg-black/40 text-white flex items-center justify-center hover:bg-black/60 transition-colors"
-              aria-label="إغلاق"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            {popupBanner.ctaUrl ? (
-              <a
-                href={popupBanner.ctaUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={handlePopupCtaClick}
-              >
-                <BannerPreview banner={popupBanner} placement="popup" isMobile={isMobile} />
-              </a>
-            ) : (
-              <BannerPreview banner={popupBanner} placement="popup" isMobile={isMobile} />
-            )}
-            {popupBanners.length > 1 && (
-              <p className="text-center text-xs text-white/70 mt-2">
-                {popupIndex + 1} / {popupBanners.length}
-              </p>
-            )}
-          </motion.div>
-        </motion.div>
-      </AnimatePresence>
+      <PopupBannerDialog
+        banner={popupBanner}
+        isMobile={isMobile}
+        popupIndex={popupIndex}
+        popupCount={popupBanners.length}
+        onDismiss={handlePopupDismiss}
+        onCtaClick={handlePopupCtaClick}
+      />
     );
   }
 
-  // ── Announcement bar ─────────────────────────────────────────────────────────
+  // ── Moving ticker belt (above hero) ──────────────────────────────────────────
+  if (placement === 'ticker') {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: -6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35 }}
+        className="w-full"
+      >
+        <AnnouncementBar banners={visibleBanners} overlay={overlay} />
+      </motion.div>
+    );
+  }
+
+  // ── Classic top announcement strip (non-hero) ────────────────────────────────
   if (placement === 'announcement') {
     return (
       <motion.div
@@ -186,7 +238,7 @@ export default function BannerRenderer({ placement, className: classNameProp, ov
             target="_blank"
             rel="noopener noreferrer"
             onClick={handleCtaClick}
-            className="block rounded-2xl overflow-hidden"
+            className="block rounded-lg sm:rounded-xl overflow-hidden"
           >
             <BannerPreview banner={banner} placement={placement} isMobile={isMobile} />
           </a>

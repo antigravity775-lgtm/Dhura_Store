@@ -84,10 +84,11 @@ async function generateUniqueSlug(title, prisma, excludeId = null) {
 }
 
 /**
- * Category slugs use the display name directly (e.g. "عساف").
+ * Category slugs use the same Arabic→Latin transliteration as products
+ * (e.g. "عساف" → "3saf"), so URLs stay readable and are not percent-encoded Arabic.
  */
 function categorySlugFromName(name) {
-  return String(name || '').trim();
+  return slugify(name) || 'category';
 }
 
 async function generateUniqueCategorySlug(name, prisma, excludeId = null) {

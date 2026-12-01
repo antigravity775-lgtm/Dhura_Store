@@ -11,6 +11,8 @@ const { idParamSchema } = require('../validations/commonValidation');
 
 // Public routes
 router.get('/', asyncHandler(productController.getProducts.bind(productController)));
+// Home page bundle (offers + trending + catalog pool) — MUST come before the :id wildcard
+router.get('/home-feed', asyncHandler(productController.getHomeFeed.bind(productController)));
 
 // Protected routes (require authentication)
 router.post('/', protect, authorize('Admin'), validate(createProductSchema), asyncHandler(productController.createProduct.bind(productController)));

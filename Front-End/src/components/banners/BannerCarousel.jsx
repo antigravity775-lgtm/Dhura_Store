@@ -44,6 +44,7 @@ export default function BannerCarousel({
     <AnimatePresence mode="wait" initial={false}>
       <motion.div
         key={banner.id}
+        className="teeb-motion-carousel"
         initial={{ opacity: 0, x: isMobile ? 24 : 40 }}
         animate={{ opacity: 1, x: 0 }}
         exit={{ opacity: 0, x: isMobile ? -24 : -40 }}
@@ -62,7 +63,7 @@ export default function BannerCarousel({
           target="_blank"
           rel="noopener noreferrer"
           onClick={handleCtaClick}
-          className={`block ${rounded ? 'rounded-2xl overflow-hidden' : ''}`}
+          className={`block ${rounded ? 'rounded-lg sm:rounded-xl overflow-hidden' : ''}`}
           draggable={false}
         >
           {content}
@@ -78,11 +79,15 @@ export default function BannerCarousel({
               key={b.id}
               type="button"
               aria-label={`البانر ${i + 1}`}
+              aria-current={i === index ? 'true' : undefined}
               onClick={() => goTo(i)}
-              className={`rounded-full transition-all ${
-                i === index ? 'w-4 h-1 bg-gold-400' : 'w-1 h-1 bg-white/60 hover:bg-white'
-              }`}
-            />
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 rounded-full"
+            >
+              <span
+                className={`rounded-full transition-all ${i === index ? 'w-4 h-1 bg-gold-400' : 'w-1 h-1 bg-white/60'}`}
+                aria-hidden="true"
+              />
+            </button>
           ))}
         </div>
       )}

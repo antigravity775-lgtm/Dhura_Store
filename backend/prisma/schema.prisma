@@ -54,52 +54,6 @@ enum Role {
   Buyer
 }
 
-enum BannerPlacement {
-  promo_home
-  announcement
-  category
-  product
-  sidebar
-  footer
-  popup
-  hero
-}
-
-enum BannerStatus {
-  active
-  draft
-  scheduled
-  archived
-}
-
-model Banner {
-  id             String          @id @default(uuid()) @db.Uuid
-  title          String
-  subtitle       String?
-  description    String?
-  ctaText        String?
-  ctaUrl         String?
-  imageUrl       String?
-  mobileImageUrl String?
-  bgColor        String?
-  textAlign      String          @default("right")
-  overlayOpacity Int             @default(30)
-  placement      BannerPlacement @default(promo_home)
-  status         BannerStatus    @default(draft)
-  showOnDesktop  Boolean         @default(true)
-  showOnMobile   Boolean         @default(true)
-  priority       Int             @default(0)
-  scheduledAt    DateTime?
-  expiresAt      DateTime?
-  impressions    Int             @default(0)
-  clicks         Int             @default(0)
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-
-  @@index([placement, status, priority])
-  @@index([status, scheduledAt])
-}
-
 enum Condition {
   New
   Used
@@ -128,6 +82,25 @@ enum PaymentMethod {
   BankTransfer
   CreditCard
   CashOnDelivery
+}
+
+enum BannerPlacement {
+  promo_home
+  announcement
+  ticker
+  category
+  product
+  sidebar
+  footer
+  popup
+  hero
+}
+
+enum BannerStatus {
+  active
+  draft
+  scheduled
+  archived
 }
 
 /// Lifecycle status for a product.
@@ -181,6 +154,11 @@ enum AttributeScope {
   BOTH
 }
 
+enum PreferredLanguage {
+  ar
+  en
+}
+
 // =============================================================================
 // USER
 // =============================================================================
@@ -197,6 +175,9 @@ model User {
   locationUrl  String?
   isVerified   Boolean   @default(false)
   isBlocked    Boolean   @default(false)
+  preferredLanguage PreferredLanguage @default(ar)
+  /// Set when account is closed (self-service or admin); PII may be anonymized while row kept for orders.
+  deletedAt    DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
@@ -206,6 +187,10 @@ model User {
   auditLogs     AuditLog[]
   refreshTokens RefreshToken[]
   reviews       Review[]
+  deviceTokens  DeviceToken[]
+  notifications Notification[]
+  notificationPreference NotificationPreference?
+  notificationCampaigns NotificationCampaign[]
 
   @@index([phoneNumber])
   @@index([city])
@@ -318,6 +303,41 @@ model CategoryAttribute {
 }
 
 // =============================================================================
+// SCENT (Fragrance Family)
+// =============================================================================
+
+/// Fragrance family / scent note (e.g. Oud, Musk, Rose).
+/// Products can have multiple scents via ProductScent junction.
+model Scent {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  /// URL-safe unique slug for scent pages (e.g. /scents/oud).
+  slug        String   @unique
+  imageUrl    String?
+  description String?
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  products ProductScent[]
+
+  @@index([isActive, sortOrder])
+  @@index([name])
+}
+
+/// Many-to-many junction: Product ↔ Scent.
+model ProductScent {
+  productId String  @db.Uuid
+  scentId   String  @db.Uuid
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  scent     Scent   @relation(fields: [scentId], references: [id], onDelete: Restrict)
+
+  @@id([productId, scentId])
+  @@index([scentId])
+}
+
+// =============================================================================
 // BRAND
 // =============================================================================
 
@@ -418,6 +438,7 @@ model Product {
   sku String? @unique
 
   isPromoted     Boolean @default(false)
+  isTrending     Boolean @default(false)
   promotionLabel String?
 
   /// SEO: <title> tag for this product's page.
@@ -446,6 +467,7 @@ model Product {
   orderItems OrderItem[]
   cartItems  CartItem[]
   favorites  Favorite[]
+  scents     ProductScent[]
 
   // -----------------------------------------------------------------------
   // INDEX STRATEGY
@@ -454,12 +476,16 @@ model Product {
   @@index([slug])
   // Homepage: active promoted products, newest first
   @@index([status, isPromoted, createdAt(sort: Desc)])
+  // Trending filter + homepage section
+  @@index([status, isTrending, createdAt(sort: Desc)])
   // Category page: products in a category by status, then price
   @@index([categoryId, status, price])
   // Brand page: products by brand and status
   @@index([brandId, status])
   // Inventory management: find low-stock active products
   @@index([status, stockQuantity])
+  // Default catalog: active products newest first
+  @@index([status, createdAt(sort: Desc)])
   // SKU-based lookup (admin, inventory, order processing)
   @@index([sku])
   // Price-range filtering across the catalog
@@ -506,6 +532,8 @@ model ProductVariant {
   isActive     Boolean @default(true)
   /// Display order among this product's variants.
   sortOrder    Int     @default(0)
+  /// Optional primary image for this variant (falls back to product gallery when null).
+  imageUrl     String?
 
   productId String  @db.Uuid
   product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
@@ -646,6 +674,8 @@ model Order {
   status          OrderStatus   @default(Pending)
   shippingAddress String
   paymentMethod   PaymentMethod @default(COD)
+  /// Client-generated key to prevent duplicate COD orders on retry/timeout.
+  idempotencyKey  String?
   orderDate       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
@@ -653,6 +683,7 @@ model Order {
   buyer      User        @relation("BuyerOrders", fields: [buyerId], references: [id])
   orderItems OrderItem[] @relation("OrderItems")
 
+  @@unique([buyerId, idempotencyKey])
   @@index([buyerId, orderDate(sort: Desc)])
   @@index([status, orderDate(sort: Desc)])
 }
@@ -741,7 +772,79 @@ model SystemSetting {
   tiktokUrl         String?
   seoTitle          String?
   seoDescription    String?
+  siteName          String   @default("TEEB | طيب")
+  siteShortName     String   @default("TEEB")
+  appName           String   @default("TEEB | طيب")
+  tagline           String   @default("في زمن الكوبي خليك مع طيب")
+  siteDescription   String?
+  copyrightText     String?
+  logoUrl           String?
+  logoDarkUrl       String?
+  logoMobileUrl     String?
+  logoMobileDarkUrl String?
+  faviconUrl        String?
+  ogImageUrl        String?
+  ogTitle           String?
+  ogDescription     String?
+  address           String?
+  mapUrl            String?
+  youtubeUrl        String?
+  footerText        String?
+  footerLinks       Json?
+  themeConfig       Json?
+  homepageConfig    Json?
+  /// USD-hub display rates: { USD_to_YER_Sanaa, USD_to_YER_Aden, USD_to_SAR }
+  exchangeRates     Json?
   updatedAt         DateTime @updatedAt
+}
+
+/// Per-platform mobile app version policy (android | ios). Unique platform.
+model AppVersionConfig {
+  id             String   @id @default(uuid()) @db.Uuid
+  platform       String
+  latestVersion  String
+  minimumVersion String
+  forceUpdate    Boolean  @default(false)
+  storeUrl       String?
+  releaseNotes   String?
+  enabled        Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([platform])
+  @@index([platform, enabled])
+}
+
+model Banner {
+  id             String          @id @default(uuid()) @db.Uuid
+  title          String
+  subtitle       String?
+  description    String?
+  ctaText        String?
+  ctaUrl         String?
+  imageUrl       String?
+  mobileImageUrl String?
+  bgColor        String?
+  textAlign      String          @default("right")
+  overlayOpacity Int             @default(30)
+  /// Ticker placement only: marquee speed in px/sec (storefronts clamp 20–150)
+  tickerSpeed    Int             @default(55)
+  placement      BannerPlacement @default(promo_home)
+  status         BannerStatus    @default(draft)
+  showOnDesktop  Boolean         @default(true)
+  showOnMobile   Boolean         @default(true)
+  priority       Int             @default(0)
+  scheduledAt    DateTime?
+  expiresAt      DateTime?
+  impressions    Int             @default(0)
+  clicks         Int             @default(0)
+  /// Hero placement: up to 2 product IDs shown as peek cards (Shein-style)
+  peekProductIds Json?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([placement, status, priority])
+  @@index([status, scheduledAt])
 }
 
 model RateLimit {
@@ -797,3 +900,112 @@ model AuditLog {
   @@index([action])
   @@index([createdAt(sort: Desc)])
 }
+
+enum DevicePlatform {
+  ios
+  android
+  unknown
+}
+
+enum NotificationDeliveryStatus {
+  pending
+  sent
+  failed
+  invalid_token
+}
+
+enum NotificationChannel {
+  orders
+  engagement
+  marketing
+  system
+}
+
+enum NotificationCampaignAudience {
+  all_customers
+  admins
+}
+
+/// Expo push token bound to a logged-in user (multi-device supported).
+model DeviceToken {
+  id         String         @id @default(uuid()) @db.Uuid
+  userId     String         @db.Uuid
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token      String         @unique
+  platform   DevicePlatform @default(unknown)
+  appVersion String?
+  lastSeenAt DateTime       @default(now())
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  deliveries NotificationDelivery[]
+
+  @@index([userId])
+}
+
+/// Per-user channel preferences. Transactional order pushes stay enabled.
+model NotificationPreference {
+  userId             String  @id @db.Uuid
+  user               User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ordersEnabled      Boolean @default(true)
+  engagementEnabled  Boolean @default(true)
+  marketingEnabled   Boolean @default(true)
+  updatedAt          DateTime @updatedAt
+}
+
+/// In-app notification history + dedupe source of truth.
+model Notification {
+  id        String              @id @default(uuid()) @db.Uuid
+  userId    String              @db.Uuid
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  body      String
+  channel   NotificationChannel @default(orders)
+  /// Minimal routing payload: { type, orderId?, entityId?, productId? }
+  data      Json?
+  /// Unique event key to prevent duplicate pushes (e.g. userId:order_status:orderId:Shipped)
+  dedupeKey String              @unique
+  readAt    DateTime?
+  createdAt DateTime            @default(now())
+
+  deliveries NotificationDelivery[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, readAt])
+  @@index([channel, createdAt(sort: Desc)])
+}
+
+/// Admin-composed broadcast audit trail.
+model NotificationCampaign {
+  id          String                       @id @default(uuid()) @db.Uuid
+  title       String
+  body        String
+  data        Json?
+  /// engagement | marketing only for customer broadcasts
+  channel     NotificationChannel
+  audience    NotificationCampaignAudience
+  createdById String                       @db.Uuid
+  createdBy   User                         @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  sentCount   Int                          @default(0)
+  createdAt   DateTime                     @default(now())
+
+  @@index([createdAt(sort: Desc)])
+}
+
+model NotificationDelivery {
+  id               String                      @id @default(uuid()) @db.Uuid
+  notificationId   String                      @db.Uuid
+  notification     Notification                @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  deviceTokenId    String                      @db.Uuid
+  deviceToken      DeviceToken                 @relation(fields: [deviceTokenId], references: [id], onDelete: Cascade)
+  status           NotificationDeliveryStatus  @default(pending)
+  providerResponse String?
+  attempts         Int                         @default(0)
+  createdAt        DateTime                    @default(now())
+  updatedAt        DateTime                    @updatedAt
+
+  @@unique([notificationId, deviceTokenId])
+  @@index([status, createdAt])
+}
+

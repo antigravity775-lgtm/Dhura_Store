@@ -20,7 +20,7 @@
  *       لكن يطبقها فقط إذا لم يكن هناك تفضيل يدوي محفوظ
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 
 const ThemeContext = createContext(undefined);
 
@@ -89,8 +89,13 @@ export const ThemeProvider = ({ children }) => {
 
   const isDark = theme === 'dark';
 
+  const value = useMemo(
+    () => ({ theme, isDark, toggleTheme }),
+    [theme, isDark, toggleTheme],
+  );
+
   return (
-    <ThemeContext.Provider value={{ theme, isDark, toggleTheme }}>
+    <ThemeContext.Provider value={value}>
       {children}
     </ThemeContext.Provider>
   );

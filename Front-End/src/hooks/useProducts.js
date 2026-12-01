@@ -30,110 +30,20 @@
 
 import useSWR from 'swr';
 import useSWRInfinite from 'swr/infinite';
+import { useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import * as api from '../services/api';
+import { seededShuffle } from '../utils/shuffle';
+import { canRestore, getSavedSize, saveSize } from '../utils/navState';
 
-// ─── Products Hook / خطاف المنتجات ───
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/**
- * EN: Generates a unique cache key from filter parameters.
- *     SWR uses this key to store and retrieve cached data.
- *     Different filter combinations = different cache entries.
- * 
- * AR: يولّد مفتاح كاش فريد من معاملات الفلترة.
- *     يستخدم SWR هذا المفتاح لتخزين واسترجاع البيانات المخزنة.
- *     مجموعات فلترة مختلفة = إدخالات كاش مختلفة.
- */
-function getProductsCacheKey({ city, condition, maxPriceUsd, specialOffers } = {}) {
-  const parts = ['products'];
-  if (city) parts.push(`city:${city}`);
-  if (condition) parts.push(`cond:${condition}`);
-  if (maxPriceUsd) parts.push(`max:${maxPriceUsd}`);
-  if (specialOffers) parts.push('offers');
-  return parts.join('|');
+async function fetchProductBySlugOrId(slug) {
+  if (UUID_REGEX.test(slug)) {
+    return api.getProductById(slug);
+  }
+  return api.getProductBySlug(slug);
 }
-
-/**
- * EN: The fetcher function that SWR calls. It receives the cache key
- *     and the original params to make the actual API call.
- * 
- * AR: دالة الجلب التي يستدعيها SWR. تستقبل مفتاح الكاش
- *     والمعاملات الأصلية لإجراء استدعاء الـ API الفعلي.
- */
-async function fetchProducts(_key, params) {
-  const apiParams = { pageSize: 50 };
-  if (params.city) apiParams.city = params.city;
-  if (params.condition) apiParams.condition = parseInt(params.condition);
-  if (params.maxPriceUsd) apiParams.maxPriceUsd = parseFloat(params.maxPriceUsd);
-  if (params.specialOffers) apiParams.specialOffers = true;
-  
-  const data = await api.getProducts(apiParams);
-  return data || [];
-}
-
-/**
- * useProducts — خطاف المنتجات
- * 
- * EN: Fetches products with SWR caching. Returns the same shape as useState
- *     but with automatic caching, deduplication, and background revalidation.
- * 
- * AR: يجلب المنتجات مع تخزين SWR المؤقت. يرجع نفس الشكل مثل useState
- *     لكن مع تخزين مؤقت تلقائي، منع التكرار، وتحديث في الخلفية.
- * 
- * @param {Object} params - Filter parameters / معاملات الفلترة
- * @param {string} params.city - City filter / فلتر المدينة
- * @param {string} params.condition - Condition filter (1=New, 2=Used, 3=Refurbished) / فلتر الحالة
- * @param {string} params.maxPriceUsd - Max price filter / فلتر السعر الأقصى
- * @returns {{ data: Array, isLoading: boolean, isValidating: boolean, error: Error, mutate: Function }}
- */
-export function useProducts({ city = '', condition = '', maxPriceUsd = '', specialOffers = false } = {}) {
-  const params = { city, condition, maxPriceUsd, specialOffers };
-  const cacheKey = getProductsCacheKey(params);
-
-  const { data, error, isLoading, isValidating, mutate } = useSWR(
-    cacheKey,
-    // EN: SWR passes the key as the first argument to the fetcher.
-    //     We use a wrapper to also pass our params.
-    // AR: يمرر SWR المفتاح كأول معامل للجالب.
-    //     نستخدم غلاف لتمرير المعاملات أيضاً.
-    () => fetchProducts(cacheKey, params),
-    {
-      // EN: Don't refetch when window regains focus (saves serverless invocations)
-      // AR: لا تعيد الجلب عند استعادة التركيز على النافذة (يوفر استدعاءات الخادم)
-      revalidateOnFocus: false,
-
-      // EN: Do refetch when internet reconnects (user may have been offline)
-      // AR: أعد الجلب عند استعادة الاتصال بالإنترنت (قد يكون المستخدم كان غير متصل)
-      revalidateOnReconnect: true,
-
-      // EN: Don't make the same request more than once per 60 seconds
-      // AR: لا ترسل نفس الطلب أكثر من مرة كل 60 ثانية
-      dedupingInterval: 60000,
-
-      // EN: CRITICAL: Keep showing the previous data while new data loads.
-      //     This prevents the skeleton from flashing when filters change.
-      // AR: حرج: أبقِ عرض البيانات السابقة أثناء تحميل البيانات الجديدة.
-      //     هذا يمنع وميض الهيكل العظمي عند تغيير الفلاتر.
-      keepPreviousData: true,
-
-      // EN: Retry failed requests up to 3 times with exponential backoff
-      // AR: أعد محاولة الطلبات الفاشلة حتى 3 مرات مع تأخير تصاعدي
-      errorRetryCount: 3,
-
-      // EN: Fallback data while loading for the first time
-      // AR: بيانات احتياطية أثناء التحميل لأول مرة
-      fallbackData: undefined,
-    }
-  );
-
-  return {
-    data: data || [],
-    isLoading,        // EN: true only on first load (no cached data) / صحيح فقط في التحميل الأول (بدون بيانات مخزنة)
-    isValidating,     // EN: true during any fetch (including background) / صحيح أثناء أي جلب (بما في ذلك في الخلفية)
-    error,
-    mutate,           // EN: Manually trigger revalidation / تشغيل التحديث يدوياً
-  };
-}
-
 
 // ─── Categories Hook / خطاف التصنيفات ───
 
@@ -172,10 +82,48 @@ export function useCategories() {
   };
 }
 
+/**
+ * useScents — خطاف الروائح
+ */
+export function useScents({ limit } = {}) {
+  const cacheKey = limit ? `scents-limit-${limit}` : 'scents-all';
+
+  const { data, error, isLoading } = useSWR(
+    cacheKey,
+    async () => {
+      const scents = await api.getScents(limit ? { limit } : {});
+      return scents || [];
+    },
+    {
+      revalidateOnFocus: false,
+      dedupingInterval: 300000,
+      revalidateOnReconnect: false,
+      errorRetryCount: 2,
+    }
+  );
+
+  return {
+    data: data || [],
+    isLoading,
+    error,
+  };
+}
+
 // ─── Products Infinite Hook / خطاف المنتجات (التمرير اللانهائي) ───
 
-export function useProductsInfinite({ city = '', condition = '', maxPriceUsd = '', specialOffers = false, search = '', categoryName = '' } = {}) {
-  const params = { city, condition, maxPriceUsd, specialOffers, search, categoryName };
+export function useProductsInfinite({ city = '', condition = '', maxPriceUsd = '', specialOffers = false, trending = false, search = '', categoryName = '', pageSize = 15 } = {}) {
+  const params = { city, condition, maxPriceUsd, specialOffers, trending, search, categoryName, pageSize };
+  const paramsKey = JSON.stringify(params);
+
+  // Remember how many pages were loaded for this history entry, so Back re-renders the same
+  // (already cached) pages and the scroll manager can land on the same product.
+  const { key: locationKey } = useLocation();
+  const sizeKey = `${locationKey}|${paramsKey}`;
+  const [initialSize] = useState(() => {
+    if (!canRestore(locationKey)) return 1;
+    const saved = Number(getSavedSize(sizeKey));
+    return Number.isFinite(saved) && saved > 1 ? Math.min(saved, 20) : 1;
+  });
 
   const getKey = (pageIndex, previousPageData) => {
     // EN: Reached the end
@@ -186,22 +134,24 @@ export function useProductsInfinite({ city = '', condition = '', maxPriceUsd = '
     // AR: الـ pageIndex يبدأ من 0، والـ API لدينا يستخدم pageNumber يبدأ من 1
     const pageNumber = pageIndex + 1;
     
-    const parts = ['products-infinite', `page:${pageNumber}`];
+    const parts = ['products-infinite', `page:${pageNumber}`, `size:${params.pageSize}`];
     if (params.city) parts.push(`city:${params.city}`);
     if (params.condition) parts.push(`cond:${params.condition}`);
     if (params.maxPriceUsd) parts.push(`max:${params.maxPriceUsd}`);
     if (params.specialOffers) parts.push('offers');
+    if (params.trending) parts.push('trending');
     if (params.search) parts.push(`search:${params.search}`);
     if (params.categoryName) parts.push(`cat:${params.categoryName}`);
     return [parts.join('|'), pageNumber, params]; // SWR array key
   };
 
   const fetcher = async ([_key, pageNumber, p]) => {
-    const apiParams = { pageSize: 15, pageNumber };
+    const apiParams = { pageSize: p.pageSize, pageNumber };
     if (p.city) apiParams.city = p.city;
     if (p.condition) apiParams.condition = parseInt(p.condition);
     if (p.maxPriceUsd) apiParams.maxPriceUsd = parseFloat(p.maxPriceUsd);
     if (p.specialOffers) apiParams.specialOffers = true;
+    if (p.trending) apiParams.trending = true;
     if (p.search) apiParams.search = p.search;
     if (p.categoryName) apiParams.categoryName = p.categoryName;
     
@@ -218,15 +168,39 @@ export function useProductsInfinite({ city = '', condition = '', maxPriceUsd = '
       dedupingInterval: 60000,
       keepPreviousData: true,
       errorRetryCount: 3,
+      initialSize,
+      // When Back restores several pages, fetch them together instead of one after another.
+      parallel: initialSize > 1,
     }
   );
 
-  const products = data ? [].concat(...data) : [];
+  useEffect(() => {
+    if (size > 1) saveSize(sizeKey, size);
+  }, [size, sizeKey]);
+
+  // Each page is shuffled on its own with the per-visit seed: new order on every refresh,
+  // stable while navigating, and already-rendered items never move when the next page loads.
+  // Search results keep the server's relevance order.
+  const products = useMemo(() => {
+    if (!data) return [];
+    const flat = params.search
+      ? [].concat(...data)
+      : [].concat(...data.map((page, i) => seededShuffle(page, `${paramsKey}:${i}`)));
+    // Safety net: never render the same product twice (e.g. a new product shifts the pages).
+    const seen = new Set();
+    return flat.filter((p) => {
+      const id = String(p?.id);
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, paramsKey]);
   const isLoadingMore =
     isLoading || (size > 0 && data && typeof data[size - 1] === 'undefined');
   const isEmpty = data?.[0]?.length === 0;
   const isReachingEnd =
-    isEmpty || (data && data[data.length - 1]?.length < 15);
+    isEmpty || (data && data[data.length - 1]?.length < pageSize);
 
   return {
     data: products,
@@ -237,6 +211,34 @@ export function useProductsInfinite({ city = '', condition = '', maxPriceUsd = '
     size,
     setSize,
     error,
+    mutate,
+  };
+}
+
+/**
+ * useProduct — single product by slug or UUID id
+ */
+export function useProduct(slug) {
+  const { data, error, isLoading, mutate } = useSWR(
+    slug ? ['product', slug] : null,
+    () => fetchProductBySlugOrId(slug),
+    {
+      revalidateOnFocus: false,
+      revalidateOnReconnect: true,
+      dedupingInterval: 60000,
+      errorRetryCount: 2,
+    },
+  );
+
+  const isNotFound = Boolean(
+    error && (error.status === 404 || String(error.message || '').includes('404')),
+  );
+
+  return {
+    product: data ?? null,
+    isLoading,
+    error,
+    isNotFound,
     mutate,
   };
 }

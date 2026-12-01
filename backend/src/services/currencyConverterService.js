@@ -1,83 +1,104 @@
+const exchangeRatesService = require('./exchangeRatesService');
+
+const CODE_ALIASES = {
+  1: 'YER_Sanaa',
+  2: 'YER_Aden',
+  3: 'USD',
+  4: 'SAR',
+  5: 'EUR',
+  YER: 'YER_Sanaa',
+  YER_SANAA: 'YER_Sanaa',
+  YER_ADEN: 'YER_Aden',
+};
+
+const DEFAULT_RATES = {
+  ...exchangeRatesService.DEFAULT_RATES,
+  USD_to_EUR: 0.92,
+};
+
+function normalizeCode(currency) {
+  if (currency == null || currency === '') return null;
+  if (typeof currency === 'number') return CODE_ALIASES[currency] || null;
+  const raw = String(currency).trim();
+  return CODE_ALIASES[raw] || CODE_ALIASES[raw.toUpperCase()] || raw;
+}
+
 class CurrencyConverterService {
   constructor() {
-    // Load exchange rates from environment variables with defaults
-    this.usdToYerSanaaRate = parseFloat(process.env.USD_TO_YER_SANAA_RATE) || 530;
-    this.usdToYerAdenRate = parseFloat(process.env.USD_TO_YER_ADEN_RATE) || 1650;
+    this.applyRates({
+      USD_to_YER_Sanaa: parseFloat(process.env.USD_TO_YER_SANAA_RATE) || DEFAULT_RATES.USD_to_YER_Sanaa,
+      USD_to_YER_Aden: parseFloat(process.env.USD_TO_YER_ADEN_RATE) || DEFAULT_RATES.USD_to_YER_Aden,
+      USD_to_SAR: parseFloat(process.env.USD_TO_SAR_RATE) || DEFAULT_RATES.USD_to_SAR,
+    });
+    this.usdToEurRate = DEFAULT_RATES.USD_to_EUR;
+  }
+
+  applyRates(rates) {
+    const next = exchangeRatesService.normalizeRates(rates);
+    this.usdToYerSanaaRate = next.USD_to_YER_Sanaa;
+    this.usdToYerAdenRate = next.USD_to_YER_Aden;
+    this.usdToSarRate = next.USD_to_SAR;
+  }
+
+  async reloadFromDb() {
+    const rates = await exchangeRatesService.getExchangeRates();
+    this.applyRates(rates);
+    return rates;
+  }
+
+  /** @deprecated Prefer reloadFromDb — kept for older call sites */
+  reloadFromFile() {
+    return this.reloadFromDb();
   }
 
   /**
-   * Convert an amount from one currency to another
-   * @param {number} amount - The amount to convert
-   * @param {number} fromCurrency - The source currency (see Currency enum)
-   * @param {number} toCurrency - The target currency (see Currency enum)
-   * @returns {number} The converted amount
+   * Convert an amount from one currency to another.
+   * Accepts string codes (USD, SAR, YER_Sanaa, YER_Aden) or legacy numeric enums.
    */
   convert(amount, fromCurrency, toCurrency) {
-    if (fromCurrency === toCurrency) {
-      return amount;
-    }
+    const from = normalizeCode(fromCurrency);
+    const to = normalizeCode(toCurrency);
+    const value = Number(amount) || 0;
 
-    // Convert whatever we have into USD first
+    if (!from || !to) throw new Error(`Unsupported currency: ${fromCurrency} → ${toCurrency}`);
+    if (from === to) return value;
+
     let amountInUsd;
-    switch (fromCurrency) {
-      case 1: // YER_Sanaa
-        amountInUsd = amount / this.usdToYerSanaaRate;
+    switch (from) {
+      case 'YER_Sanaa':
+        amountInUsd = value / this.usdToYerSanaaRate;
         break;
-      case 2: // YER_Aden
-        amountInUsd = amount / this.usdToYerAdenRate;
+      case 'YER_Aden':
+        amountInUsd = value / this.usdToYerAdenRate;
         break;
-      case 3: // USD
-        amountInUsd = amount;
+      case 'SAR':
+        amountInUsd = value / this.usdToSarRate;
         break;
-      case 4: // SAR
-        // Assuming 1 USD = 3.75 SAR (fixed rate as example)
-        amountInUsd = amount / 3.75;
+      case 'EUR':
+        amountInUsd = value / this.usdToEurRate;
         break;
-      case 5: // EUR
-        // Assuming 1 USD = 0.92 EUR (fixed rate as example)
-        amountInUsd = amount / 0.92;
+      case 'USD':
+        amountInUsd = value;
         break;
       default:
-        throw new Error(`Unsupported source currency: ${fromCurrency}`);
+        throw new Error(`Unsupported currency: ${fromCurrency}`);
     }
 
-    // Convert USD into the target currency
-    switch (toCurrency) {
-      case 1: // YER_Sanaa
+    switch (to) {
+      case 'YER_Sanaa':
         return amountInUsd * this.usdToYerSanaaRate;
-      case 2: // YER_Aden
+      case 'YER_Aden':
         return amountInUsd * this.usdToYerAdenRate;
-      case 3: // USD
+      case 'SAR':
+        return amountInUsd * this.usdToSarRate;
+      case 'EUR':
+        return amountInUsd * this.usdToEurRate;
+      case 'USD':
         return amountInUsd;
-      case 4: // SAR
-        return amountInUsd * 3.75;
-      case 5: // EUR
-        return amountInUsd * 0.92;
       default:
-        throw new Error(`Unsupported target currency: ${toCurrency}`);
+        throw new Error(`Unsupported currency: ${toCurrency}`);
     }
-  }
-
-  /**
-   * Update exchange rates
-   * @param {number} usdToSanaa - New USD to YER_Sanaa rate
-   * @param {number} usdToAden - New USD to YER_Aden rate
-   */
-  updateRates(usdToSanaa, usdToAden) {
-    this.usdToYerSanaaRate = usdToSanaa;
-    this.usdToYerAdenRate = usdToAden;
-  }
-
-  /**
-   * Get current exchange rates
-   * @returns {{usdToSanaa: number, usdToAden: number}} The current rates
-   */
-  getRates() {
-    return {
-      usdToSanaa: this.usdToYerSanaaRate,
-      usdToYerAden: this.usdToYerAdenRate
-    };
   }
 }
 
-module.exports = CurrencyConverterService;
+module.exports = new CurrencyConverterService();

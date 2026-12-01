@@ -56,7 +56,8 @@ export function getOptimizedImageUrl(url, width = 400) {
 
   // Use only q_auto + w_ — avoids the 404 bug where f_auto+c_limit
   // fails on pre-converted .webp / .png uploads in some Cloudinary accounts.
-  const transforms = `q_auto,w_${width}`;
+  // q_auto:good keeps edges/fine product detail crisp (plain q_auto is visibly softer on bottles & text).
+  const transforms = `q_auto:good,w_${width}`;
 
   const cleanMatch = rawUrl.match(CLOUDINARY_REGEX);
   if (cleanMatch) {
@@ -86,11 +87,103 @@ export function getOptimizedImageUrl(url, width = 400) {
  *     محسوبة كـ: عرض CSS × 2 (لشاشات ريتينا).
  */
 export const IMAGE_WIDTHS = {
-  GRID_CARD: 400,      // 2-column mobile grid: ~200px × 2dpr = 400px
-  BELT_CARD: 380,      // Belt card: ~190px × 2dpr = 380px
-  THUMBNAIL: 150,      // Small thumbnail: ~75px × 2dpr = 150px
-  CATEGORY_CARD: 400,  // Category full-bleed card: ~200px × 2dpr = 400px
-  DETAIL: 800,         // Product detail page: ~400px × 2dpr = 800px
-  HERO: 828,           // Full-width hero: ~414px mobile × 2dpr = 828px
-  BANNER: 800,         // Promo / announcement banners
+  GRID_CARD: 640,      // product card: ~190–260px wide × up to 3dpr
+  GRID_CARD_RETINA: 960,
+  BELT_CARD: 480,      // Belt card: ~190px × 2.5dpr
+  THUMBNAIL: 240,      // Small thumbnail: ~75px × 3dpr
+  CATEGORY_CARD: 720,  // Category full-bleed card: up to ~360px × 2dpr
+  DETAIL: 1200,        // Product detail page stage
+  HERO_MOBILE: 800,
+  HERO_DESKTOP: 1400,
+  BANNER_MOBILE: 640,
+  BANNER_DESKTOP: 1000,
 };
+
+/**
+ * Placement-aware banner URL optimization.
+ * Non-Cloudinary URLs are returned unchanged by getOptimizedImageUrl.
+ */
+export function getBannerImageUrl(url, { placement = 'promo', isMobile = false } = {}) {
+  if (!url) return url;
+  const width =
+    placement === 'hero'
+      ? (isMobile ? IMAGE_WIDTHS.HERO_MOBILE : IMAGE_WIDTHS.HERO_DESKTOP)
+      : (isMobile ? IMAGE_WIDTHS.BANNER_MOBILE : IMAGE_WIDTHS.BANNER_DESKTOP);
+  return getOptimizedImageUrl(url, width);
+}
+
+function isCloudinaryImageUrl(url) {
+  return typeof url === 'string' && url.includes('res.cloudinary.com');
+}
+
+/**
+ * Build src/srcSet/sizes for Cloudinary images. Non-Cloudinary URLs return src only.
+ */
+export function getResponsiveCloudinarySources(url, { widths, sizes, fallbackWidth } = {}) {
+  if (!url) {
+    return { src: url, srcSet: undefined, sizes: undefined };
+  }
+
+  if (!isCloudinaryImageUrl(url)) {
+    return { src: url, srcSet: undefined, sizes: undefined };
+  }
+
+  const uniqueWidths = [...new Set(widths.filter(Boolean))].sort((a, b) => a - b);
+  if (uniqueWidths.length === 0) {
+    const src = getOptimizedImageUrl(url, fallbackWidth || 800);
+    return { src, srcSet: undefined, sizes: undefined };
+  }
+
+  const srcSet = uniqueWidths.map((w) => `${getOptimizedImageUrl(url, w)} ${w}w`).join(', ');
+  const src = getOptimizedImageUrl(url, fallbackWidth || uniqueWidths[uniqueWidths.length - 1]);
+
+  return {
+    src,
+    srcSet,
+    sizes: sizes || '100vw',
+  };
+}
+
+export const RESPONSIVE_WIDTHS = {
+  GRID: [240, 360, 480, 640],
+  HERO: [640, 800, 1200, 1400, 1600],
+  DETAIL: [480, 720, 960, 1280, 1600],
+  BANNER: [640, 800, 1000, 1200, 1400],
+};
+
+export const RESPONSIVE_SIZES = {
+  GRID: '(max-width: 767px) 50vw, (max-width: 1023px) 33vw, 17vw',
+  HERO: '100vw',
+  DETAIL: '(max-width: 1023px) 100vw, 52vw',
+  BANNER_FULL: '100vw',
+  BANNER_SIDEBAR: '(max-width: 1023px) 100vw, 340px',
+};
+
+/**
+ * Placement-aware responsive sources for storefront banners.
+ */
+export function getBannerResponsiveSources(url, { placement = 'promo', isMobile = false } = {}) {
+  if (!url) {
+    return { src: url, srcSet: undefined, sizes: undefined };
+  }
+
+  let widths;
+  let sizes;
+  let fallbackWidth;
+
+  if (placement === 'hero') {
+    widths = isMobile ? [640, 800, 1200] : RESPONSIVE_WIDTHS.HERO;
+    sizes = RESPONSIVE_SIZES.HERO;
+    fallbackWidth = isMobile ? IMAGE_WIDTHS.HERO_MOBILE : IMAGE_WIDTHS.HERO_DESKTOP;
+  } else if (placement === 'sidebar') {
+    widths = [400, 640, 800];
+    sizes = RESPONSIVE_SIZES.BANNER_SIDEBAR;
+    fallbackWidth = IMAGE_WIDTHS.BANNER_MOBILE;
+  } else {
+    widths = isMobile ? [640, 800, 1000] : RESPONSIVE_WIDTHS.BANNER;
+    sizes = RESPONSIVE_SIZES.BANNER_FULL;
+    fallbackWidth = isMobile ? IMAGE_WIDTHS.BANNER_MOBILE : IMAGE_WIDTHS.BANNER_DESKTOP;
+  }
+
+  return getResponsiveCloudinarySources(url, { widths, sizes, fallbackWidth });
+}
